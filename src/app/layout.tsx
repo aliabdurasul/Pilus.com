@@ -1,12 +1,18 @@
 import type { Metadata } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
+import { LocaleProvider } from '@/components/i18n/locale-provider'
 
 const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
-  title: 'Pilus.ai',
-  description: 'Yeni nesil AI platformu',
+  title: 'Pilus — Knowledge Graph for Biological Sciences',
+  description: 'Note-taking and knowledge graph platform for biological sciences. Connect genes, papers, organisms, and processes.',
+  openGraph: {
+    title: 'Pilus — Knowledge Graph for Biological Sciences',
+    description: 'Note-taking and knowledge graph platform for biological sciences.',
+    type: 'website',
+  },
 }
 
 export default function RootLayout({
@@ -15,8 +21,10 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="tr">
-      <body className={inter.className}>{children}</body>
+    <html lang="en" suppressHydrationWarning>
+      <body className={inter.className}>
+        <LocaleProvider defaultLocale="en">{children}</LocaleProvider>
+      </body>
     </html>
   )
 }
