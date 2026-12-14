@@ -67,6 +67,18 @@ export type TranslationKey =
   | 'faq.a4'
   | 'faq.a5'
   | 'faq.a6'
+  | 'auth.login'
+  | 'auth.loginDescription'
+  | 'auth.signIn'
+  | 'auth.signUp'
+  | 'auth.email'
+  | 'auth.password'
+  | 'auth.confirmPassword'
+  | 'auth.newPassword'
+  | 'auth.noAccount'
+  | 'auth.forgotPassword'
+  | 'auth.generalError'
+  | 'auth.passwordMismatch'
   | 'footer.product'
   | 'footer.howItWorks'
   | 'footer.features'
@@ -167,6 +179,18 @@ export const translations: Record<Locale, Record<TranslationKey, string>> = {
     'faq.a5': 'Hayır, hiçbir içerik sizin açık onayınız olmadan paylaşılmaz.',
     'faq.a6':
       'Restoranlar, kafeler, perakende mağazaları ve güzellik işletmaları gibi küçük işletmeler içindir.',
+    'auth.login': 'Giriş Yap',
+    'auth.loginDescription': 'Hesabınıza giriş yapın.',
+    'auth.signIn': 'Giriş Yap',
+    'auth.signUp': 'Kayıt Olun',
+    'auth.email': 'E-posta',
+    'auth.password': 'Şifre',
+    'auth.noAccount': 'Hesabınız yok mu?',
+    'auth.forgotPassword': 'Şifrenizi mi unuttunuz?',
+    'auth.generalError': 'Bir hata oluştu. Tekrar deneyin.',
+    'auth.passwordMismatch': 'Şifreler eşleşmiyor.',
+    'auth.confirmPassword': 'Şifre (Tekrar)',
+    'auth.newPassword': 'Yeni Şifre',
     'footer.product': 'Ürün',
     'footer.howItWorks': 'Nasıl Çalışır',
     'footer.features': 'Özellikler',
@@ -266,6 +290,18 @@ export const translations: Record<Locale, Record<TranslationKey, string>> = {
     'faq.a5': 'No, nothing is published without your explicit approval.',
     'faq.a6':
       'Small businesses such as restaurants, cafés, retail stores, and beauty salons.',
+    'auth.login': 'Log In',
+    'auth.loginDescription': 'Log in to your account.',
+    'auth.signIn': 'Sign In',
+    'auth.signUp': 'Sign Up',
+    'auth.email': 'Email',
+    'auth.password': 'Password',
+    'auth.noAccount': "Don't have an account?",
+    'auth.forgotPassword': 'Forgot your password?',
+    'auth.generalError': 'An error occurred. Try again.',
+    'auth.passwordMismatch': 'Passwords do not match.',
+    'auth.confirmPassword': 'Confirm Password',
+    'auth.newPassword': 'New Password',
     'footer.product': 'Product',
     'footer.howItWorks': 'How It Works',
     'footer.features': 'Features',
