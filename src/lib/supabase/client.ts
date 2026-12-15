@@ -1,7 +1,7 @@
-import { createClient } from '@supabase/supabase-js'
-import { config } from '@/lib/config'
+import { createBrowserClient } from '@supabase/ssr'
+import { env } from '@/lib/env'
 
-export const supabase = createClient(
-  config.supabase.url,
-  config.supabase.anonKey
+export const supabase = createBrowserClient(
+  env.NEXT_PUBLIC_SUPABASE_URL,
+  env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 )
