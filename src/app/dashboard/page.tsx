@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/card'
 export default function DashboardPage() {
   const router = useRouter()
   const [user, setUser] = useState<any>(null)
+  const [workspaces, setWorkspaces] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -43,13 +44,30 @@ export default function DashboardPage() {
     }
   }, [router])
 
+  const loadWorkspaces = async () => {
+    const { data: workspaces, error } = await supabase
+      .from('business_workspaces')
+      .select('*')
+      .order('created_at', { ascending: false })
+
+    if (error) {
+      console.error(error)
+    } else {
+      setWorkspaces(workspaces || [])
+    }
+  }
+
+  useEffect(() => {
+    loadWorkspaces()
+  }, [])
+
   const handleLogout = async () => {
     await supabase.auth.signOut()
   }
 
   if (loading) {
     return (
-      <div className="flex min-h-screen flex-col bg-bg-primary text-text-primary">
+      <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
         <div className="flex-1 flex items-center justify-center px-4">
           <div className="flex flex-col items-center gap-4">
             <div className="h-8 w-8 rounded-full bg-brand-secondary flex items-center justify-center">
@@ -70,14 +88,14 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-bg-primary text-text-primary">
-      <header className="border-b border-border-default bg-bg-primary/90 backdrop-blur-md sticky top-0 z-40">
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+      <header className="border-b border-slate-200 bg-slate-50/90 backdrop-blur-md sticky top-0 z-40">
         <div className="flex items-center justify-between px-4 sm:px-6 lg:px-8 h-16">
           <div className="flex items-center gap-2">
-            <span className="text-brand-primary font-bold text-lg tracking-tight">
+            <span className="text-slate-900 font-bold text-lg tracking-tight">
               Pilus
             </span>
-            <span className="text-text-secondary text-sm font-normal ml-1">
+            <span className="text-slate-600 text-sm font-normal ml-1">
               .ai
             </span>
           </div>
@@ -97,40 +115,88 @@ export default function DashboardPage() {
           <Card className="p-6 elevated">
             <div className="flex items-center justify-between mb-6">
               <div>
-                <h1 className="text-2xl font-bold text-text-primary">
+                <h1 className="text-2xl font-bold text-slate-900">
                   Merhaba, {user.user_metadata?.full_name || user.email}
                 </h1>
-                <p className="text-sm text-text-secondary">
+                <p className="text-sm text-slate-600">
                   E-posta: {user.email}
                 </p>
               </div>
             </div>
 
             <div className="space-y-4">
-              <div className="flex items-center justify-between p-4 rounded-lg border border-border-default bg-bg-secondary">
-                <span className="text-sm text-text-secondary">Hesap Durumu</span>
+              <div className="flex items-center justify-between p-4 rounded-lg border border-slate-200 bg-slate-secondary">
+                <span className="text-sm text-slate-600">Hesap Durumu</span>
                 <span className="text-xs font-bold text-brand-secondary bg-brand-secondary/10 px-2 py-0.5 rounded-full">
                   Etkin
                 </span>
               </div>
-              <div className="flex items-center justify-between p-4 rounded-lg border border-border-default bg-bg-secondary">
-                <span className="text-sm text-text-secondary">Kayıt Tarihi</span>
-                <span className="text-sm text-text-muted">
+              <div className="flex items-center justify-between p-4 rounded-lg border border-slate-200 bg-slate-secondary">
+                <span className="text-sm text-slate-600">Kayıt Tarihi</span>
+                <span className="text-sm text-slate-600">
                   {new Date(user.created_at).toLocaleDateString('tr-TR')}
                 </span>
               </div>
             </div>
 
             <div className="mt-8">
-              <h3 className="text-lg font-bold text-text-primary mb-4">
-                İşlemler
+              <h3 className="text-lg font-bold text-slate-900">
+                İşletmeler
               </h3>
-              <div className="space-y-3">
-                <Button variant="secondary" className="w-full" onClick={() => {}}>
-                  Yeni Reel Oluştur (Yakında)
-                </Button>
-                <Button variant="ghost" className="w-full" onClick={() => {}}>
-                  Geçmiş İçerikler (Yakında)
+              {workspaces.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-8">
+                  <div className="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 mb-4">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+                      <rect x="7" y="7" width="10" height="10" rx="4" ry="4" />
+                    </svg>
+                  </div>
+                  <h3 className="text-lg font-bold text-slate-900">Henüz İşletme Yok</h3>
+                  <p className="text-sm text-slate-600">İlk işletmenizi oluşturun.</p>
+                  <Button variant="secondary" className="mt-4 w-full" onClick={() => router.push('/dashboard/workspace')}>
+                    Yeni İşletme Oluştur
+                  </Button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {workspaces.map((workspace) => (
+                    <Card key={workspace.id} className="hover:border-brand-primary/50 hover:shadow-md transition-colors cursor-pointer" onClick={() => router.push(`/dashboard/workspace/${workspace.id}`)}>
+                      <div className="p-6 flex flex-col gap-4">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-3">
+                            <div className="w-12 h-12 rounded-lg bg-slate-100 flex items-center justify-center">
+                              {workspace.logo_url ? (
+                                <img src={workspace.logo_url} alt="Logo" className="w-8 h-8 rounded-md object-cover" />
+                              ) : (
+                                <span className="text-slate-600 text-sm font-medium">{workspace.name.charAt(0)}</span>
+                              )}
+                            </div>
+                            <div>
+                              <h3 className="text-lg font-bold text-slate-900">{workspace.name}</h3>
+                              <p className="text-sm text-slate-600">{workspace.sector}</p>
+                            </div>
+                          </div>
+                          <span className="text-xs font-bold text-brand-secondary bg-brand-secondary/10 px-2 py-0.5 rounded-full">
+                            {workspace.brand_voice}
+                          </span>
+                        </div>
+                        <p className="text-sm text-slate-600 leading-relaxed">{workspace.description}</p>
+                        <div className="mt-4 flex items-center justify-between">
+                          <span className="text-xs text-slate-500">
+                            {new Date(workspace.created_at).toLocaleDateString('tr-TR')}
+                          </span>
+                          <Button variant="ghost" size="sm" onClick={() => router.push(`/dashboard/workspace/${workspace.id}`)}>
+                            Düzenle
+                          </Button>
+                        </div>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              )}
+              <div className="mt-8 flex justify-center">
+                <Button variant="secondary" className="w-full" onClick={() => router.push('/dashboard/workspace')}>
+                  Yeni İşletme Oluştur
                 </Button>
               </div>
             </div>
@@ -139,4 +205,4 @@ export default function DashboardPage() {
       </main>
     </div>
   )
-  }
+}

@@ -92,6 +92,16 @@ export type TranslationKey =
   | 'skip.link'
   | 'aria.langSwitch'
   | 'aria.menu'
+  | 'workspace.workspace'
+  | 'workspace.create'
+  | 'workspace.name'
+  | 'workspace.sector'
+  | 'workspace.description'
+  | 'workspace.brandName'
+  | 'workspace.brandColor'
+  | 'workspace.brandVoice'
+  | 'workspace.creating'
+  | 'workspace.createError'
 
 export const translations: Record<Locale, Record<TranslationKey, string>> = {
   tr: {
@@ -204,6 +214,16 @@ export const translations: Record<Locale, Record<TranslationKey, string>> = {
     'skip.link': 'Ana içeriğe atla',
     'aria.langSwitch': 'Dili değiştir',
     'aria.menu': 'Ana menüyü aç',
+    'workspace.workspace': 'İşletme Yönetimi',
+    'workspace.create': 'Yeni İşletme Oluştur',
+    'workspace.name': 'İşletme Adı',
+    'workspace.sector': 'Sektör',
+    'workspace.description': 'Açıklama',
+    'workspace.brandName': 'Marka Adı',
+    'workspace.brandColor': 'Ana Renk',
+    'workspace.brandVoice': 'Marka Tonu',
+    'workspace.creating': 'Oluşturuluyor',
+    'workspace.createError': 'Bir hata oluştu. İşletme oluşturulamadı.',
   },
   en: {
     'nav.howItWorks': 'How It Works',
@@ -315,6 +335,16 @@ export const translations: Record<Locale, Record<TranslationKey, string>> = {
     'skip.link': 'Skip to main content',
     'aria.langSwitch': 'Switch language',
     'aria.menu': 'Open main menu',
+    'workspace.workspace': 'Workspace Management',
+    'workspace.create': 'Create Business',
+    'workspace.name': 'Business Name',
+    'workspace.sector': 'Sector',
+    'workspace.description': 'Description',
+    'workspace.brandName': 'Brand Name',
+    'workspace.brandColor': 'Brand Color',
+    'workspace.brandVoice': 'Brand Voice',
+    'workspace.creating': 'Creating…',
+    'workspace.createError': 'An error occurred. Failed to create business.',
   },
 }
 
