@@ -46,10 +46,10 @@ export function Modal({
         onClick={onClose}
       />
       <div className="fixed inset-0 z-50 overflow-y-auto">
-        <div className="flex min-h-full items-center justify-center p-4 sm:p-6 lg:p-8">
+        <div className="flex min-h-full justify-center p-4 sm:p-6 lg:p-8">
           <div
             className={[
-              'relative w-full bg-bg-secondary rounded-xl border border-border-default shadow-xl',
+              'relative my-auto w-full bg-white rounded-xl border border-border-default shadow-xl',
               sizes[size],
             ].filter(Boolean).join(' ')}
           >
@@ -90,11 +90,11 @@ export function Modal({
                 </svg>
               </button>
             </div>
-            <div className="bg-bg-tertiary px-6 py-4 sm:px-8 sm:py-5 rounded-b-xl border-t border-border-default">
+            <div className="bg-white px-6 py-4 sm:px-8 sm:py-5 rounded-b-xl border-t border-border-default">
               {children}
             </div>
             {footer && (
-              <div className="bg-bg-tertiary px-6 py-4 sm:px-8 sm:py-5 rounded-b-xl border-t border-border-default flex justify-end gap-3">
+              <div className="bg-white px-6 py-4 sm:px-8 sm:py-5 rounded-b-xl border-t border-border-default flex justify-end gap-3">
                 {footer}
               </div>
             )}

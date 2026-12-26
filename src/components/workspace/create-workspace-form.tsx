@@ -17,16 +17,30 @@ interface WorkspaceFormProps {
     brand_color: string
     brand_voice: string
   }) => void
+  /** Optional prefill when editing an existing workspace (backward compatible). */
+  initialData?: {
+    name?: string
+    sector?: string
+    description?: string | null
+    brand_name?: string | null
+    brand_color?: string | null
+    brand_voice?: string | null
+  }
+  /** Optional label overrides (e.g. "Kaydet" when editing). */
+  submitLabel?: string
+  loadingLabel?: string
+  /** Render only the fields (no Card/title) — for use inside a Modal. */
+  bare?: boolean
 }
 
-export function WorkspaceForm({ onCreate }: WorkspaceFormProps) {
+export function WorkspaceForm({ onCreate, initialData, submitLabel, loadingLabel, bare = false }: WorkspaceFormProps) {
   const { translate } = useLocale()
-  const [name, setName] = useState('')
-  const [sector, setSector] = useState('')
-  const [description, setDescription] = useState('')
-  const [brandName, setBrandName] = useState('')
-  const [brandColor, setBrandColor] = useState('#D47A3A')
-  const [brandVoice, setBrandVoice] = useState('friendly')
+  const [name, setName] = useState(initialData?.name ?? '')
+  const [sector, setSector] = useState(initialData?.sector ?? '')
+  const [description, setDescription] = useState(initialData?.description ?? '')
+  const [brandName, setBrandName] = useState(initialData?.brand_name ?? '')
+  const [brandColor, setBrandColor] = useState(initialData?.brand_color ?? '#E8503A')
+  const [brandVoice, setBrandVoice] = useState(initialData?.brand_voice ?? 'friendly')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -62,17 +76,13 @@ export function WorkspaceForm({ onCreate }: WorkspaceFormProps) {
       })
     } catch (err: any) {
       setError(err.message || 'Bir hata oluştu.')
+    } finally {
       setLoading(false)
     }
   }
 
-  return (
-    <Card className="p-6">
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-xl font-bold text-text-primary">{translate('workspace.workspace')}</h2>
-      </div>
-
-      <form onSubmit={handleSubmit} className="space-y-6">
+  const form = (
+    <form onSubmit={handleSubmit} className="space-y-6">
         <div className="space-y-4">
           <Label>{translate('workspace.name')}</Label>
           <Input
@@ -86,7 +96,7 @@ export function WorkspaceForm({ onCreate }: WorkspaceFormProps) {
           <select
             value={sector}
             onChange={(e) => setSector(e.target.value)}
-            className="w-full rounded-md border border-border-default bg-bg-primary text-text-primary py-2.5 px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+            className="w-full rounded-md border border-border-default bg-bg-primary text-text-primary h-10 px-3 text-sm max-sm:h-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
           >
             <option value="">Select sector</option>
             {sectors.map((s) => (
@@ -119,12 +129,16 @@ export function WorkspaceForm({ onCreate }: WorkspaceFormProps) {
 
         <div className="space-y-4">
           <Label>{translate('workspace.brandColor')}</Label>
-          <div className="flex gap-2">
-            {['#D47A3A', '#3A7D6B', '#E86C5A', '#3A7ABF', '#4A5568', '#F4D03F'].map((color) => (
+          <div className="flex flex-wrap gap-2">
+            {['#E8503A', '#3A7D6B', '#E86C5A', '#3A7ABF', '#4A5568', '#F4D03F'].map((color) => (
               <button
                 key={color}
+                type="button"
                 onClick={() => setBrandColor(color)}
-                className={`w-8 h-8 rounded-full border border-slate-300 ${brandColor === color ? 'ring-2 ring-slate-900' : ''}`}
+                aria-label={`Marka rengi ${color}`}
+                aria-pressed={brandColor === color}
+                className={`w-9 h-9 max-sm:w-10 max-sm:h-10 rounded-full border border-border-default transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus focus-visible:ring-offset-2 ${brandColor === color ? 'ring-2 ring-border-focus ring-offset-2' : ''}`}
+                style={{ backgroundColor: color }}
               />
             ))}
           </div>
@@ -135,7 +149,7 @@ export function WorkspaceForm({ onCreate }: WorkspaceFormProps) {
           <select
             value={brandVoice}
             onChange={(e) => setBrandVoice(e.target.value)}
-            className="w-full rounded-md border border-border-default bg-bg-primary text-text-primary py-2.5 px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+            className="w-full rounded-md border border-border-default bg-bg-primary text-text-primary h-10 px-3 text-sm max-sm:h-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
           >
             {brandVoices.map((v) => (
               <option key={v.value} value={v.value}>
@@ -146,7 +160,7 @@ export function WorkspaceForm({ onCreate }: WorkspaceFormProps) {
         </div>
 
         {error && (
-          <div className="rounded-lg border border-brand-accent bg-brand-accent/10 px-4 py-3 text-brand-accent text-sm">
+          <div className="rounded-lg border border-brand-accent bg-brand-accent/10 px-4 py-3 text-color-error-strong text-sm">
             {error}
           </div>
         )}
@@ -154,13 +168,25 @@ export function WorkspaceForm({ onCreate }: WorkspaceFormProps) {
         <Button
           type="submit"
           variant="primary"
-          className="w-full py-3"
+          className="w-full"
           loading={loading}
           disabled={!name || !sector}
         >
-          {loading ? translate('workspace.creating') : translate('workspace.create')}
+          {loading ? (loadingLabel ?? translate('workspace.creating')) : (submitLabel ?? translate('workspace.create'))}
         </Button>
       </form>
+  )
+
+  if (bare) {
+    return form
+  }
+
+  return (
+    <Card className="p-6 w-full max-w-md">
+      <div className="flex items-center justify-between mb-6">
+        <h2 className="text-xl font-bold text-text-primary">{translate('workspace.workspace')}</h2>
+      </div>
+      {form}
     </Card>
   )
 }

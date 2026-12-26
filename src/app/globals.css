@@ -5,7 +5,7 @@
 @layer base {
   :root {
     /* Backgrounds */
-    --bg-primary: #FAF9F6;
+    --bg-primary: #FAF9F7;
     --bg-secondary: #F0EEE8;
     --bg-tertiary: #E5E2D9;
     --bg-inverse: #1C1C1C;
@@ -14,24 +14,26 @@
     --text-primary: #1C1C1C;
     --text-secondary: #525252;
     --text-muted: #9E9E9E;
-    --text-inverse: #FAF9F6;
+    --text-inverse: #FAF9F7;
 
     /* Brand */
-    --brand-primary: #D47A3A;
-    --brand-primary-hover: #C0682E;
-    --brand-primary-active: #A85826;
+    --brand-primary: #E8503A;
+    --brand-primary-hover: #C93A26;
+    --brand-primary-active: #A92F1F;
     --brand-secondary: #3A7D6B;
     --brand-accent: #E86C5A;
 
     /* Semantic */
     --color-success: #3A7D6B;
+    --color-success-strong: #2C6656;
     --color-warning: #D4A03A;
     --color-error: #E86C5A;
+    --color-error-strong: #C93A26;
     --color-info: #3A7ABF;
 
     /* Borders */
     --border-default: #D9D5CC;
-    --border-focus: #D47A3A;
+    --border-focus: #E8503A;
     --border-error: #E86C5A;
 
     /* Overlay */
@@ -62,7 +64,7 @@
     --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.06);
     --shadow-lg: 0 4px 12px rgba(0, 0, 0, 0.08);
     --shadow-xl: 0 8px 24px rgba(0, 0, 0, 0.10);
-    --shadow-focus: 0 0 0 2px #FAF9F6, 0 0 0 4px #D47A3A;
+    --shadow-focus: 0 0 0 2px #FAF9F7, 0 0 0 4px #E8503A;
 
     /* Typography */
     --font-sans: 'Inter Variable', system-ui, -apple-system, sans-serif;
@@ -101,7 +103,6 @@
   }
 
   body {
-    @apply bg-slate-50 text-slate-900;
     background-color: var(--bg-primary);
     color: var(--text-primary);
     font-family: var(--font-sans);
@@ -131,11 +132,11 @@
   }
 
   .skip-link:focus {
-    @apply not-sr-only absolute top-4 left-4 z-50 px-4 py-2 bg-slate-900 text-white rounded-md font-medium outline-none ring-2 ring-offset-2 ring-slate-900;
+    @apply not-sr-only absolute top-4 left-4 z-50 px-4 py-2 bg-bg-inverse text-text-inverse rounded-md font-medium outline-none ring-2 ring-offset-2 ring-border-focus;
   }
 
   .focus-ring {
-    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2;
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus focus-visible:ring-offset-2;
   }
 
   .text-balance {

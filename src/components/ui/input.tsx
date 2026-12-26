@@ -31,7 +31,7 @@ export function Input({
       <input
         id={inputId}
         className={[
-          'w-full rounded-md border border-border-default bg-bg-primary text-text-primary py-2.5 px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus focus-visible:border-transparent',
+          'w-full rounded-md border border-border-default bg-bg-primary text-text-primary h-10 px-3 text-sm max-sm:h-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus focus-visible:border-transparent',
           error && 'border-brand-accent focus-visible:ring-brand-accent',
           className,
         ].filter(Boolean).join(' ')}
@@ -40,7 +40,7 @@ export function Input({
         aria-describedby={error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined}
       />
       {error && (
-        <p id={`${inputId}-error`} className="text-xs text-brand-accent" role="alert">
+        <p id={`${inputId}-error`} className="text-xs text-color-error-strong" role="alert">
           {error}
         </p>
       )}

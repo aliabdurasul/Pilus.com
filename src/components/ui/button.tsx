@@ -25,7 +25,7 @@ export function Button({
   ...props
 }: ButtonProps) {
   const base =
-    'inline-flex items-center justify-center rounded-md font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 active:scale-95'
+    'inline-flex items-center justify-center rounded-md font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed active:scale-95'
 
   const variants: Record<string, string> = {
     primary:
@@ -37,13 +37,13 @@ export function Button({
     destructive:
       'bg-brand-accent text-white hover:bg-brand-accent shadow-sm',
     success:
-      'bg-brand-secondary text-white hover:#2f6e57 shadow-sm',
+      'bg-brand-secondary text-white hover:bg-brand-secondary-hover shadow-sm',
   }
 
   const sizes: Record<string, string> = {
-    sm: 'h-9 px-3 text-sm',
-    md: 'h-10 px-4 text-sm',
-    lg: 'h-11 px-6 text-base',
+    sm: 'h-9 px-3 text-sm max-sm:h-10',
+    md: 'h-10 px-4 text-sm max-sm:h-11',
+    lg: 'h-11 px-6 text-base max-sm:h-12',
   }
 
   const handleClick = () => {
@@ -86,7 +86,7 @@ function Spinner({ size = 'md' }: { size?: 'sm' | 'md' }) {
   const sizeClass = size === 'sm' ? 'w-4 h-4' : 'w-5 h-5'
   return (
     <svg
-      className={`animate-spin ${sizeClass} text-white`}
+      className={`animate-spin ${sizeClass}`}
       xmlns="http://www.w3.org/2000/svg"
       fill="none"
       viewBox="0 0 24 24"

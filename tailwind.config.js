@@ -9,24 +9,38 @@ module.exports = {
     extend: {
       colors: {
         bg: {
-          primary: '#FAF9F6',
+          primary: '#FAF9F7',
           secondary: '#F0EEE8',
           tertiary: '#E5E2D9',
+          inverse: '#1C1C1C',
         },
         text: {
           primary: '#1C1C1C',
           secondary: '#525252',
           muted: '#9E9E9E',
+          inverse: '#FAF9F7',
         },
         brand: {
-          DEFAULT: '#D47A3A',
-          hover: '#C0682E',
+          DEFAULT: '#E8503A',
+          primary: '#E8503A',
+          'primary-hover': '#C93A26',
+          'primary-active': '#A92F1F',
+          hover: '#C93A26',
           secondary: '#3A7D6B',
+          'secondary-hover': '#2F6E57',
           accent: '#E86C5A',
         },
         border: {
           DEFAULT: '#D9D5CC',
-          focus: '#D47A3A',
+          focus: '#E8503A',
+        },
+        color: {
+          success: '#3A7D6B',
+          'success-strong': '#2C6656',
+          warning: '#D4A03A',
+          error: '#E86C5A',
+          'error-strong': '#C93A26',
+          info: '#3A7ABF',
         },
       },
       spacing: {
@@ -55,7 +69,7 @@ module.exports = {
         md: '0 2px 8px rgba(0, 0, 0, 0.06)',
         lg: '0 4px 12px rgba(0, 0, 0, 0.08)',
         xl: '0 8px 24px rgba(0, 0, 0, 0.10)',
-        focus: '0 0 0 2px #FAF9F6, 0 0 0 4px #D47A3A',
+        focus: '0 0 0 2px #FAF9F7, 0 0 0 4px #E8503A',
       },
       fontFamily: {
         sans: ['var(--font-sans)', 'system-ui', 'sans-serif'],
@@ -78,6 +92,6 @@ module.exports = {
         bold: '700',
       },
     },
-    plugins: [],
   },
+  plugins: [],
 }
