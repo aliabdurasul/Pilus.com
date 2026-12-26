@@ -1,12 +1,25 @@
 'use client'
 
-// Agent message composer. There is no AI backend yet, so sending and media
-// attachment stay disabled with a visible explanation instead of producing
-// fake responses. Example requests only fill the input (local state) — they
-// never trigger an answer.
+// Agent message composer. Media upload works end-to-end: files go straight
+// from the browser to the private Supabase Storage bucket (XHR progress),
+// then /api/media registers server-validated metadata. Sending stays disabled
+// until the AI backend exists — the composer never fakes answers.
 
 import * as React from 'react'
 import { Button } from '@/components/ui/button'
+import { env } from '@/lib/env'
+import { supabase } from '@/lib/supabase/client'
+import {
+  buildStoragePath,
+  detectMediaTypeFromBytes,
+  MEDIA_ACCEPT,
+  MEDIA_BUCKET,
+  MEDIA_ERRORS,
+  validateMediaFile,
+  type DetectedMedia,
+  type MediaRecord,
+} from '@/lib/media'
+import { MediaAttachmentList, MediaLibraryStrip, type ComposerAttachment, type LibraryItem } from './media-attachments'
 import { ImagePlusIcon, InfoIcon, SendIcon } from './icons'
 
 const EXAMPLE_REQUESTS = [
@@ -15,8 +28,271 @@ const EXAMPLE_REQUESTS = [
   'Hafta sonu kampanyamı duyur.',
 ]
 
+const MAX_ATTACHMENTS = 10
+const LIBRARY_SIZE = 8
+
+function mapStorageError(status: number): string {
+  if (status === 401 || status === 403) return 'Depoya erişim reddedildi. Sayfayı yenileyip tekrar deneyin.'
+  if (status === 413) return 'Dosya boyutu depo sınırını aşıyor.'
+  if (status === 400) return 'Dosya depoya kabul edilmedi. Lütfen dosyayı kontrol edin.'
+  return MEDIA_ERRORS.uploadFailed
+}
+
 export function AgentComposer() {
   const [value, setValue] = React.useState('')
+  const [attachments, setAttachments] = React.useState<ComposerAttachment[]>([])
+  const [library, setLibrary] = React.useState<LibraryItem[]>([])
+  const [libraryLoading, setLibraryLoading] = React.useState(true)
+  const [deletingIds, setDeletingIds] = React.useState<string[]>([])
+  const [workspaceId, setWorkspaceId] = React.useState<string | null>(null)
+  const [workspaceChecked, setWorkspaceChecked] = React.useState(false)
+  const [notice, setNotice] = React.useState('')
+
+  const fileInputRef = React.useRef<HTMLInputElement>(null)
+  const xhrsRef = React.useRef(new Map<string, XMLHttpRequest>())
+
+  // The one-workspace rule lets the client resolve the upload scope up front;
+  // the server re-verifies ownership before registering anything.
+  React.useEffect(() => {
+    let mounted = true
+
+    const init = async () => {
+      const res = await fetch('/api/workspaces')
+      if (!res.ok || !mounted) {
+        if (mounted) {
+          setWorkspaceChecked(true)
+          setLibraryLoading(false)
+        }
+        return
+      }
+      const body = await res.json().catch(() => null)
+      const workspaceId = body?.workspaces?.[0]?.id ?? null
+      if (!mounted) return
+      setWorkspaceId(workspaceId)
+      setWorkspaceChecked(true)
+
+      if (!workspaceId) {
+        setLibraryLoading(false)
+        return
+      }
+
+      const mediaRes = await fetch(`/api/media?limit=${LIBRARY_SIZE}`)
+      if (!mediaRes.ok || !mounted) {
+        if (mounted) setLibraryLoading(false)
+        return
+      }
+      const mediaBody = await mediaRes.json().catch(() => null)
+      if (mounted) {
+        setLibrary(Array.isArray(mediaBody?.media) ? mediaBody.media : [])
+        setLibraryLoading(false)
+      }
+    }
+
+    init()
+    return () => {
+      mounted = false
+    }
+  }, [])
+
+  React.useEffect(() => {
+    const xhrs = xhrsRef.current
+    return () => {
+      xhrs.forEach((xhr) => xhr.abort())
+      xhrs.clear()
+    }
+  }, [])
+
+  const patchAttachment = (key: string, patch: Partial<ComposerAttachment>) => {
+    setAttachments((prev) => prev.map((item) => (item.key === key ? { ...item, ...patch } : item)))
+  }
+
+  const uploadOne = async (attachment: ComposerAttachment, file: File, detected: DetectedMedia) => {
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session || !workspaceId) {
+      patchAttachment(attachment.key, { status: 'failed', error: MEDIA_ERRORS.uploadFailed })
+      return
+    }
+
+    // Fresh path per attempt so a half-finished previous try never conflicts.
+    const objectId = crypto.randomUUID()
+    const storagePath = buildStoragePath(session.user.id, workspaceId, detected.extension, objectId)
+
+    patchAttachment(attachment.key, { status: 'uploading', progress: 0, error: undefined })
+
+    const putOk = await new Promise<boolean>((resolve) => {
+      const xhr = new XMLHttpRequest()
+      xhrsRef.current.set(attachment.key, xhr)
+      xhr.open('PUT', `${env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/${MEDIA_BUCKET}/${storagePath}`)
+      xhr.setRequestHeader('Authorization', `Bearer ${session.access_token}`)
+      xhr.setRequestHeader('apikey', env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+      xhr.setRequestHeader('Content-Type', detected.mimeType)
+      xhr.setRequestHeader('x-upsert', 'false')
+
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) {
+          patchAttachment(attachment.key, { progress: (event.loaded / event.total) * 100 })
+        }
+      }
+      xhr.onload = () => resolve(xhr.status >= 200 && xhr.status < 300)
+      xhr.onerror = () => resolve(false)
+      xhr.onabort = () => resolve(false)
+      xhr.send(file)
+    })
+
+    xhrsRef.current.delete(attachment.key)
+
+    if (!putOk) {
+      patchAttachment(attachment.key, { status: 'failed', progress: 0, error: MEDIA_ERRORS.uploadFailed })
+      return
+    }
+
+    // Register metadata server-side; the server re-validates the real bytes.
+    const res = await fetch('/api/media', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        storagePath,
+        originalFilename: attachment.name,
+        fileSize: file.size,
+        mimeType: detected.mimeType,
+      }),
+    })
+    const body = await res.json().catch(() => null)
+
+    if (!res.ok) {
+      // Best-effort cleanup so failed registrations don't leave storage orphans.
+      const { data: { session: cleanupSession } } = await supabase.auth.getSession()
+      if (cleanupSession) {
+        void fetch(
+          `${env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/${MEDIA_BUCKET}/${storagePath}`,
+          {
+            method: 'DELETE',
+            headers: {
+              Authorization: `Bearer ${cleanupSession.access_token}`,
+              apikey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+            },
+          }
+        ).catch(() => undefined)
+      }
+      patchAttachment(attachment.key, {
+        status: 'failed',
+        progress: 0,
+        error: body?.error ?? MEDIA_ERRORS.uploadFailed,
+      })
+      return
+    }
+
+    const media = body.media as MediaRecord
+    patchAttachment(attachment.key, { status: 'uploaded', progress: 100, mediaId: media.id })
+    setLibrary((prev) =>
+      [{ ...media, previewUrl: attachment.previewUrl }, ...prev].slice(0, LIBRARY_SIZE)
+    )
+  }
+
+  const pickFiles = async (fileList: FileList | null) => {
+    setNotice('')
+    if (!fileList || fileList.length === 0) return
+
+    const room = MAX_ATTACHMENTS - attachments.length
+    const files = Array.from(fileList).slice(0, Math.max(0, room))
+    if (files.length < fileList.length) {
+      setNotice(`Bir mesaja en fazla ${MAX_ATTACHMENTS} dosya ekleyebilirsiniz.`)
+    }
+    if (files.length === 0) return
+    if (fileInputRef.current) fileInputRef.current.value = ''
+
+    for (const file of files) {
+      const detected = detectMediaTypeFromBytes(new Uint8Array(await file.slice(0, 32).arrayBuffer()))
+      const validation = validateMediaFile(file.size, detected)
+
+      const attachment: ComposerAttachment = {
+        key: crypto.randomUUID(),
+        name: file.name,
+        size: file.size,
+        mediaType: detected?.mediaType ?? 'image',
+        status: 'failed',
+        progress: 0,
+        previewUrl: URL.createObjectURL(file),
+        error: validation.ok ? undefined : validation.error,
+        file: validation.ok ? file : undefined,
+      }
+      setAttachments((prev) => [...prev, attachment])
+
+      if (validation.ok && detected) {
+        await uploadOne(attachment, file, detected)
+      }
+    }
+  }
+
+  const handleRetry = (attachment: ComposerAttachment) => {
+    if (!attachment.file) return
+    // Re-sniff on retry: the File bytes are still available client-side.
+    void (async () => {
+      const buffer = await attachment.file!.slice(0, 32).arrayBuffer()
+      const retryDetected = detectMediaTypeFromBytes(new Uint8Array(buffer))
+      if (!retryDetected) return
+      patchAttachment(attachment.key, { error: undefined, status: 'uploading', progress: 0 })
+      await uploadOne(attachment, attachment.file!, retryDetected)
+    })()
+  }
+
+  const handleRemove = async (attachment: ComposerAttachment) => {
+    const xhr = xhrsRef.current.get(attachment.key)
+    if (xhr) {
+      xhr.abort()
+      xhrsRef.current.delete(attachment.key)
+    }
+    URL.revokeObjectURL(attachment.previewUrl)
+
+    if (attachment.mediaId) {
+      const res = await fetch(`/api/media/${attachment.mediaId}`, { method: 'DELETE' })
+      if (!res.ok) {
+        const body = await res.json().catch(() => null)
+        patchAttachment(attachment.key, { status: 'failed', error: body?.error ?? MEDIA_ERRORS.uploadFailed })
+        return
+      }
+      setLibrary((prev) => prev.filter((item) => item.id !== attachment.mediaId))
+    }
+    setAttachments((prev) => prev.filter((item) => item.key !== attachment.key))
+  }
+
+  const handleLibraryDelete = async (item: LibraryItem) => {
+    setDeletingIds((prev) => [...prev, item.id])
+    const res = await fetch(`/api/media/${item.id}`, { method: 'DELETE' })
+    setDeletingIds((prev) => prev.filter((id) => id !== item.id))
+
+    if (!res.ok) {
+      const body = await res.json().catch(() => null)
+      setNotice(body?.error ?? MEDIA_ERRORS.uploadFailed)
+      return
+    }
+    setLibrary((prev) => prev.filter((libraryItem) => libraryItem.id !== item.id))
+    setAttachments((prev) =>
+      prev.filter((attachment) => attachment.mediaId !== item.id)
+    )
+  }
+
+  const handleLibraryAttach = (item: LibraryItem) => {
+    setNotice('')
+    if (attachments.length >= MAX_ATTACHMENTS) {
+      setNotice(`Bir mesaja en fazla ${MAX_ATTACHMENTS} dosya ekleyebilirsiniz.`)
+      return
+    }
+    if (!item.previewUrl) return
+    setAttachments((prev) => [
+      ...prev,
+      {
+        key: crypto.randomUUID(),
+        name: item.original_filename,
+        size: item.file_size,
+        mediaType: item.media_type,
+        status: 'uploaded',
+        progress: 100,
+        previewUrl: item.previewUrl!,
+        mediaId: item.id,
+      },
+    ])
+  }
 
   // AI bağlantısı olmadığı için gönderim henüz mümkün değil.
   const canSend = false
@@ -36,20 +312,40 @@ export function AgentComposer() {
           className="w-full resize-none rounded-t-2xl bg-transparent px-5 py-4 text-base text-text-primary placeholder:text-text-muted focus:outline-none"
         />
 
+        <MediaAttachmentList
+          attachments={attachments}
+          onRetry={handleRetry}
+          onRemove={(attachment) => void handleRemove(attachment)}
+        />
+
         <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
-          {/* Medya ekleme — upload sistemi henüz yok, kontrol devre dışı. */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={MEDIA_ACCEPT}
+            multiple
+            className="sr-only"
+            onChange={(event) => void pickFiles(event.target.files)}
+            aria-hidden="true"
+            tabIndex={-1}
+          />
           <button
             type="button"
-            disabled
-            aria-disabled="true"
-            title="Fotoğraf/video ekleme, medya özelliği kullanıma açıldığında aktif olacak."
-            className="inline-flex h-9 cursor-not-allowed items-center gap-2 rounded-lg bg-bg-secondary px-3 text-sm font-medium text-text-muted"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={!workspaceChecked || !workspaceId}
+            title={
+              !workspaceChecked
+                ? 'Yükleniyor…'
+                : !workspaceId
+                  ? 'Medya eklemek için önce işletmenizi oluşturmanız gerekiyor.'
+                  : 'Fotoğraf veya video ekleyin (JPEG, PNG, WebP — 10 MB; MP4, MOV — 50 MB)'
+            }
+            className="inline-flex h-9 items-center gap-2 rounded-lg bg-bg-secondary px-3 text-sm font-medium text-text-secondary transition-colors hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <ImagePlusIcon size={16} />
             Fotoğraf / Video
           </button>
 
-          {/* Gönderim — AI backend bağlanana kadar devre dışı. */}
           <Button
             variant="primary"
             size="sm"
@@ -62,12 +358,41 @@ export function AgentComposer() {
         </div>
       </div>
 
-      {/* Neden devre dışı olduğu açıkça belirtilir. */}
+      {/* Nedenler açıkça belirtilir: gönderim AI backend'i bekliyor. */}
       <p className="mt-3 flex items-start gap-2 text-xs text-text-secondary">
         <InfoIcon size={14} className="mt-0.5 shrink-0 text-text-muted" />
-        AI bağlantısı henüz aktif değil. Mesaj gönderme ve fotoğraf/video ekleme,
-        bu özellikler kullanıma açıldığında buradan çalışacak.
+        Fotoğraf ve video yüklemeleri çalışıyor; yüklediğiniz medya görevlerinizde
+        kullanılacak. Mesaj gönderme ise AI bağlantısı aktif olduğunda açılacak.
       </p>
+
+      {notice && (
+        <p className="mt-2 flex items-start gap-2 text-xs text-color-error-strong" role="alert">
+          <InfoIcon size={14} className="mt-0.5 shrink-0" />
+          {notice}
+        </p>
+      )}
+
+      {workspaceChecked && workspaceId && (
+        <div className="mt-5">
+          <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-text-muted">
+            Son medyalar
+          </p>
+          <MediaLibraryStrip
+            items={library}
+            loading={libraryLoading}
+            deletingIds={deletingIds}
+            onAttach={handleLibraryAttach}
+            onDelete={(item) => void handleLibraryDelete(item)}
+          />
+        </div>
+      )}
+
+      {workspaceChecked && !workspaceId && (
+        <p className="mt-4 flex items-start gap-2 text-xs text-text-secondary">
+          <InfoIcon size={14} className="mt-0.5 shrink-0 text-text-muted" />
+          Medya eklemek için önce <a href="/dashboard/workspace" className="mx-1 font-semibold text-brand-primary hover:underline">işletmenizi oluşturun</a>.
+        </p>
+      )}
 
       {/* Örnek istekler — yalnızca alanı doldurur, cevap üretmez. */}
       <div className="mt-5">
