@@ -14,10 +14,16 @@ module.exports = {
           tertiary: '#E5E2D9',
           inverse: '#1C1C1C',
         },
+        surface: {
+          DEFAULT: '#FFFFFF',
+        },
+        soft: {
+          DEFAULT: '#FCECE8',
+        },
         text: {
-          primary: '#1C1C1C',
-          secondary: '#525252',
-          muted: '#9E9E9E',
+          primary: '#242321',
+          secondary: '#85817B',
+          muted: '#A6A29B',
           inverse: '#FAF9F7',
         },
         brand: {
@@ -31,13 +37,13 @@ module.exports = {
           accent: '#E86C5A',
         },
         border: {
-          DEFAULT: '#D9D5CC',
+          DEFAULT: '#EBE8E3',
           focus: '#E8503A',
         },
         color: {
-          success: '#3A7D6B',
-          'success-strong': '#2C6656',
-          warning: '#D4A03A',
+          success: '#248A62',
+          'success-strong': '#1D6E4D',
+          warning: '#D99A35',
           error: '#E86C5A',
           'error-strong': '#C93A26',
           info: '#3A7ABF',
