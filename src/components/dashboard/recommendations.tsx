@@ -4,6 +4,7 @@
 // accept (creates a proposed task) or dismiss. Nothing runs without the user.
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { InfoIcon, SparklesIcon } from '@/components/dashboard/icons'
 
@@ -78,10 +79,17 @@ export function RecommendationsSection({
           ))}
         </div>
       ) : visible.length === 0 ? (
-        <p className="mt-4 rounded-2xl border border-dashed border-border bg-surface px-5 py-6 text-sm text-text-secondary">
-          Henüz öneri yok. <span className="font-medium text-text-primary">Öneri Üret</span> ile PILUS
-          işletmeniz için bugün yapabileceği pazarlama görevlerini önersin.
-        </p>
+        <div className="mt-4 flex flex-col items-center rounded-2xl border border-dashed border-border bg-surface px-5 py-8 text-center">
+          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-soft text-brand-primary">
+            <SparklesIcon size={20} />
+          </div>
+          <p className="mt-3 text-sm font-medium text-text-primary">
+            İşletmeniz için bugün yapılacakları PILUS önersin
+          </p>
+          <p className="mt-1 max-w-xs text-xs text-text-secondary">
+            Ürünleriniz, kampanyalarınız ve marka tonunuza göre görev hazırlar; kararı size bırakır.
+          </p>
+        </div>
       ) : (
         <ul className="mt-4 space-y-3">
           {visible.map((item) => {
@@ -133,27 +141,33 @@ export function RecommendationsSection({
                   </ul>
                 )}
 
-                <div className="mt-4 flex items-center gap-2">
+                <div className="mt-4 flex flex-wrap items-center gap-2">
                   {accepted ? (
-                    <span className="text-sm font-medium text-color-success">
-                      Görev oluşturuldu — Görevler ekranından onaylayın
-                    </span>
+                    <>
+                      <span className="text-sm font-medium text-color-success">Görev oluşturuldu</span>
+                      <Link
+                        href="/dashboard/tasks"
+                        className="text-sm font-semibold text-brand-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus rounded"
+                      >
+                        Görevler ekranından onayla →
+                      </Link>
+                    </>
                   ) : (
-                    <Button variant="primary" size="sm" onClick={() => onAccept(item)}>
-                      Görev Oluştur
-                    </Button>
-                  )}
-                  {!accepted && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setDismissedIds((prev) => [...prev, item.id])
-                        onDismiss(item)
-                      }}
-                    >
-                      Yoksay
-                    </Button>
+                    <>
+                      <Button variant="primary" size="sm" onClick={() => onAccept(item)}>
+                        Görev Oluştur
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setDismissedIds((prev) => [...prev, item.id])
+                          onDismiss(item)
+                        }}
+                      >
+                        Yoksay
+                      </Button>
+                    </>
                   )}
                 </div>
               </li>

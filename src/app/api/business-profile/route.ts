@@ -27,6 +27,7 @@ function sanitizeField(value: unknown): string | null {
 
 // GET /api/business-profile?workspaceId=<uuid>
 // Returns the Business Intelligence profile plus what is missing.
+// Without workspaceId, falls back to the user's first workspace (one-workspace rule).
 export async function GET(request: Request) {
   const supabase = createSupabaseClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -34,19 +35,31 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Bu işlem için giriş yapmalısınız.' }, { status: 401 })
   }
 
-  const workspaceId = new URL(request.url).searchParams.get('workspaceId') ?? ''
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(workspaceId)) {
-    return NextResponse.json({ error: 'Geçerli bir işletme belirtilmeli.' }, { status: 400 })
+  const requestedId = new URL(request.url).searchParams.get('workspaceId') ?? ''
+  let workspaceId: string | null = null
+
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedId)) {
+    const { data: workspace } = await supabase
+      .from('business_workspaces')
+      .select('id')
+      .eq('id', requestedId)
+      .eq('user_id', user.id)
+      .maybeSingle()
+    if (!workspace) {
+      return NextResponse.json({ error: 'İşletme bulunamadı veya size ait değil.' }, { status: 403 })
+    }
+    workspaceId = (workspace as { id: string }).id
+  } else {
+    const { data: workspaces } = await supabase
+      .from('business_workspaces')
+      .select('id')
+      .order('created_at', { ascending: true })
+      .limit(1)
+    workspaceId = workspaces?.[0]?.id ?? null
   }
 
-  const { data: workspace } = await supabase
-    .from('business_workspaces')
-    .select('id')
-    .eq('id', workspaceId)
-    .eq('user_id', user.id)
-    .maybeSingle()
-  if (!workspace) {
-    return NextResponse.json({ error: 'İşletme bulunamadı veya size ait değil.' }, { status: 403 })
+  if (!workspaceId) {
+    return NextResponse.json({ error: 'İşletme bulunamadı. Lütfen önce işletmenizi oluşturun.' }, { status: 400 })
   }
 
   const { data: profile } = await supabase

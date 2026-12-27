@@ -3,8 +3,9 @@
 // Agent message composer. Media upload works end-to-end: files go straight
 // from the browser to the private Supabase Storage bucket (XHR progress),
 // then /api/media registers server-validated metadata. Text generation is
-// live (Phase 2.6.2): send posts a real generation job and renders the
-// result — the composer never fakes answers.
+// live: every send creates a thread entry — request and its result stay
+// grouped, with an honest loading state (the inline API has no intermediate
+// stage events, so no fake multi-step progress is shown).
 
 import * as React from 'react'
 import { Button } from '@/components/ui/button'
@@ -21,7 +22,7 @@ import {
   type MediaRecord,
 } from '@/lib/media'
 import { MediaAttachmentList, MediaLibraryStrip, type ComposerAttachment, type LibraryItem } from './media-attachments'
-import { ImagePlusIcon, InfoIcon, SendIcon } from './icons'
+import { CopyIcon, ImagePlusIcon, InfoIcon, SendIcon } from './icons'
 
 const EXAMPLE_REQUESTS = [
   'Yeni ürünüm için Instagram gönderisi hazırla.',
@@ -39,6 +40,19 @@ function mapStorageError(status: number): string {
   return MEDIA_ERRORS.uploadFailed
 }
 
+/** One request + its result, grouped as a conversation entry. */
+interface ThreadEntry {
+  key: string
+  prompt: string
+  productLabel: string | null
+  status: 'pending' | 'completed' | 'failed'
+  content?: string
+  model?: string
+  error?: string
+  startedAt: number
+  durationMs?: number
+}
+
 export function AgentComposer() {
   const [value, setValue] = React.useState('')
   const [attachments, setAttachments] = React.useState<ComposerAttachment[]>([])
@@ -50,9 +64,24 @@ export function AgentComposer() {
   const [notice, setNotice] = React.useState('')
   const [catalogItems, setCatalogItems] = React.useState<Array<{ id: string; name: string; type: string }>>([])
   const [selectedCatalogItemId, setSelectedCatalogItemId] = React.useState('')
+  const [thread, setThread] = React.useState<ThreadEntry[]>([])
+  const [copiedKey, setCopiedKey] = React.useState<string | null>(null)
+  const [dragActive, setDragActive] = React.useState(false)
 
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const xhrsRef = React.useRef(new Map<string, XMLHttpRequest>())
+
+  const sending = thread.some((entry) => entry.status === 'pending')
+
+  // Honest elapsed-time ticker while a generation is in flight (the inline
+  // API exposes no intermediate stage events — so no fake stage stepper).
+  const [tick, setTick] = React.useState(0)
+  React.useEffect(() => {
+    if (!sending) return
+    const timer = setInterval(() => setTick((t) => t + 1), 1000)
+    return () => clearInterval(timer)
+  }, [sending])
+  void tick
 
   // The one-workspace rule lets the client resolve the upload scope up front;
   // the server re-verifies ownership before registering anything.
@@ -308,20 +337,30 @@ export function AgentComposer() {
     ])
   }
 
-  // Text generation is live since Phase 2.6.2: send posts a real generation
-  // job through /api/ai/generations (product context included when selected).
-  const [sending, setSending] = React.useState(false)
-  const [result, setResult] = React.useState<{ content: string; model: string } | null>(null)
-  const [sendError, setSendError] = React.useState<string | null>(null)
-  const lastRequestRef = React.useRef<{ prompt: string; catalogItemId: string | null } | null>(null)
+  const productLabel = React.useMemo(() => {
+    const item = catalogItems.find((c) => c.id === selectedCatalogItemId)
+    return item ? item.name : null
+  }, [catalogItems, selectedCatalogItemId])
 
-  const canSend = workspaceChecked && !!workspaceId && value.trim().length > 0 && !sending
-
+  // ---------------------------------------------------------------------------
+  // Send: creates a thread entry; the inline API returns the final result.
+  // Duplicate submissions are blocked by the `sending` state.
+  // ---------------------------------------------------------------------------
   const sendPrompt = async (prompt: string, catalogItemId: string | null) => {
-    setSending(true)
-    setSendError(null)
-    setResult(null)
-    lastRequestRef.current = { prompt, catalogItemId }
+    const entryKey = crypto.randomUUID()
+    const productLabel = catalogItems.find((c) => c.id === catalogItemId)?.name ?? null
+
+    setThread((prev) => [
+      {
+        key: entryKey,
+        prompt,
+        productLabel,
+        status: 'pending',
+        startedAt: Date.now(),
+      },
+      ...prev,
+    ])
+
     try {
       const res = await fetch('/api/ai/generations', {
         method: 'POST',
@@ -333,36 +372,163 @@ export function AgentComposer() {
         }),
       })
       const body = await res.json().catch(() => null)
-      if (!res.ok) {
-        setSendError(body?.error ?? 'İçerik üretilemedi. Lütfen tekrar deneyin.')
-        return
-      }
-      if (body?.job?.status === 'completed' && body?.asset?.content) {
-        setResult({ content: body.asset.content, model: body.job.model })
+
+      let patch: Partial<ThreadEntry>
+      if (res.ok && body?.job?.status === 'completed' && body?.asset?.content) {
+        patch = {
+          status: 'completed',
+          content: body.asset.content,
+          model: body.job.model,
+          durationMs: Date.now() - Date.parse(body.job.created_at || '') || undefined,
+        }
       } else {
-        setSendError(body?.job?.error_message ?? body?.error ?? 'İçerik üretilemedi. Lütfen tekrar deneyin.')
+        patch = {
+          status: 'failed',
+          error: body?.job?.error_message ?? body?.error ?? 'İçerik üretilemedi. Lütfen tekrar deneyin.',
+        }
+      }
+      setThread((prev) => prev.map((entry) => (entry.key === entryKey ? { ...entry, ...patch } : entry)))
+
+      // Hata durumunda kullanıcının yazdığı istek korunur (boş alana geri yüklenir).
+      if (patch.status === 'failed') {
+        setValue((current) => (current.trim() === '' ? prompt : current))
+      } else {
+        setValue('')
+        setSelectedCatalogItemId('')
       }
     } catch {
-      setSendError('İçerik üretilemedi. Lütfen tekrar deneyin.')
-    } finally {
-      setSending(false)
+      setThread((prev) =>
+        prev.map((entry) =>
+          entry.key === entryKey
+            ? { ...entry, status: 'failed', error: 'İçerik üretilemedi. Lütfen tekrar deneyin.' }
+            : entry
+        )
+      )
+      setValue((current) => (current.trim() === '' ? prompt : current))
     }
   }
+
+  const canSend = workspaceChecked && !!workspaceId && value.trim().length > 0 && !sending
 
   const handleSend = () => {
     if (!canSend) return
     void sendPrompt(value.trim(), selectedCatalogItemId || null)
   }
 
-  const handleRegenerate = () => {
-    const last = lastRequestRef.current
-    if (!last || sending) return
-    void sendPrompt(last.prompt, last.catalogItemId)
+  const handleCopy = async (entry: ThreadEntry) => {
+    if (!entry.content) return
+    try {
+      await navigator.clipboard.writeText(entry.content)
+      setCopiedKey(entry.key)
+      setTimeout(() => setCopiedKey((current) => (current === entry.key ? null : current)), 2000)
+    } catch {
+      // Clipboard unavailable (permissions) — silently ignore; content remains visible.
+    }
   }
+
+  const pendingEntries = thread.filter((entry) => entry.status === 'pending')
 
   return (
     <div>
-      <div className="rounded-2xl border border-border bg-surface shadow-sm transition-colors focus-within:border-border-focus">
+      {/* Production thread: request + its result, grouped, newest first. */}
+      {thread.length > 0 && (
+        <div className="mb-5 space-y-4" aria-live="polite">
+          {thread.map((entry) => (
+            <article key={entry.key} className="rounded-2xl border border-border bg-surface p-5">
+              {/* The request */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">İsteğiniz</p>
+                  <p className="mt-1 whitespace-pre-wrap text-sm text-text-primary">{entry.prompt}</p>
+                  {entry.productLabel && (
+                    <p className="mt-1 text-xs text-text-secondary">Ürün: {entry.productLabel}</p>
+                  )}
+                </div>
+                <span
+                  className={[
+                    'shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold',
+                    entry.status === 'completed'
+                      ? 'border-color-success bg-color-success/10 text-color-success'
+                      : entry.status === 'failed'
+                        ? 'border-color-error bg-color-error/10 text-color-error-strong'
+                        : 'border-color-info bg-color-info/10 text-color-info',
+                  ].join(' ')}
+                >
+                  {entry.status === 'completed' ? 'Tamamlandı' : entry.status === 'failed' ? 'Başarısız' : 'Hazırlanıyor'}
+                </span>
+              </div>
+
+              {/* Honest loading state: single aggregate status + elapsed time.
+                  The inline API exposes no intermediate stage events. */}
+              {entry.status === 'pending' && (
+                <div className="mt-4 flex items-center gap-3 rounded-xl bg-bg-primary p-4" role="status">
+                  <span className="h-5 w-5 animate-spin rounded-full border-2 border-brand-primary border-t-transparent" aria-hidden="true" />
+                  <div>
+                    <p className="text-sm font-medium text-text-primary">PILUS içeriğinizi hazırlıyor…</p>
+                    <p className="text-xs text-text-secondary">
+                      {Math.max(1, Math.round((Date.now() - entry.startedAt) / 1000))} saniyedir çalışıyor ·
+                      genellikle 30 saniyeden kısa sürer
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Result */}
+              {entry.status === 'completed' && entry.content && (
+                <div className="mt-4 rounded-xl bg-bg-primary p-4">
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-primary">{entry.content}</p>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <Button variant="secondary" size="sm" onClick={() => void handleCopy(entry)}>
+                      <CopyIcon size={14} />
+                      {copiedKey === entry.key ? 'Kopyalandı' : 'Kopyala'}
+                    </Button>
+                    <span className="text-[11px] text-text-muted">
+                      {entry.productLabel ? `Ürün: ${entry.productLabel} · ` : ''}Model: {entry.model ?? '—'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Failure with retry — previous inputs stay intact */}
+              {entry.status === 'failed' && (
+                <div className="mt-4 rounded-xl bg-bg-primary p-4">
+                  <p className="flex items-start gap-2 text-sm text-color-error-strong" role="alert">
+                    <InfoIcon size={15} className="mt-0.5 shrink-0" />
+                    {entry.error ?? 'İçerik üretilemedi. Lütfen tekrar deneyin.'}
+                  </p>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="mt-3"
+                    disabled={sending}
+                    onClick={() => void sendPrompt(entry.prompt, selectedCatalogItemId || null)}
+                  >
+                    Yeniden dene
+                  </Button>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+
+      {/* Composer card (drag & drop enabled) */}
+      <div
+        onDragOver={(event) => {
+          event.preventDefault()
+          setDragActive(true)
+        }}
+        onDragLeave={() => setDragActive(false)}
+        onDrop={(event) => {
+          event.preventDefault()
+          setDragActive(false)
+          void pickFiles(event.dataTransfer?.files ?? null)
+        }}
+        className={[
+          'rounded-2xl border bg-surface shadow-sm transition-colors focus-within:border-border-focus',
+          dragActive ? 'border-brand-primary bg-soft/40' : 'border-border',
+        ].join(' ')}
+      >
         <label htmlFor="agent-message" className="sr-only">
           PILUS&apos;a yapmak istediğinizi anlatın
         </label>
@@ -384,7 +550,7 @@ export function AgentComposer() {
         {catalogItems.length > 0 && (
           <div className="border-t border-border px-5 py-3">
             <label htmlFor="agent-product" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-text-muted">
-              Ürün / Hizmet (opsiyonel)
+              Ürün / Hizmet
             </label>
             <select
               id="agent-product"
@@ -392,7 +558,7 @@ export function AgentComposer() {
               onChange={(event) => setSelectedCatalogItemId(event.target.value)}
               className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
             >
-              <option value="">Seçilmedi — genel içerik</option>
+              <option value="">Seçilmedi</option>
               {catalogItems.map((item) => (
                 <option key={item.id} value={item.id}>
                   [{item.type === 'service' ? 'Hizmet' : 'Ürün'}] {item.name}
@@ -400,12 +566,12 @@ export function AgentComposer() {
               ))}
             </select>
             <p className="mt-1 text-[11px] text-text-muted">
-              Seçtiğiniz ürünün adı, açıklaması ve gerçek fiyatı içeriğe bağlam olarak eklenir; bilinmeyen bilgiler uydurulmaz.
+              Gerçek fiyat ve açıklama içeriğe eklenir; bilinmeyen bilgiler uydurulmaz.
             </p>
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
           <input
             ref={fileInputRef}
             type="file"
@@ -416,22 +582,27 @@ export function AgentComposer() {
             aria-hidden="true"
             tabIndex={-1}
           />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={!workspaceChecked || !workspaceId}
-            title={
-              !workspaceChecked
-                ? 'Yükleniyor…'
-                : !workspaceId
-                  ? 'Medya eklemek için önce işletmenizi oluşturmanız gerekiyor.'
-                  : 'Fotoğraf veya video ekleyin (JPEG, PNG, WebP — 10 MB; MP4, MOV — 50 MB)'
-            }
-            className="inline-flex h-9 items-center gap-2 rounded-lg bg-bg-secondary px-3 text-sm font-medium text-text-secondary transition-colors hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <ImagePlusIcon size={16} />
-            Fotoğraf / Video
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={!workspaceChecked || !workspaceId}
+              title={
+                !workspaceChecked
+                  ? 'Yükleniyor…'
+                  : !workspaceId
+                    ? 'Medya eklemek için önce işletmenizi oluşturmanız gerekiyor.'
+                    : 'Fotoğraf veya video ekleyin (JPEG, PNG, WebP — 10 MB; MP4, MOV — 50 MB)'
+              }
+              className="inline-flex h-9 items-center gap-2 rounded-lg bg-bg-secondary px-3 text-sm font-medium text-text-secondary transition-colors hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <ImagePlusIcon size={16} />
+              Fotoğraf / Video
+            </button>
+            <span className="hidden text-[11px] text-text-muted sm:inline">
+              dosyaları sürükleyip bırakabilirsiniz
+            </span>
+          </div>
 
           <Button
             variant="primary"
@@ -441,38 +612,11 @@ export function AgentComposer() {
             onClick={handleSend}
             title={canSend ? 'İçeriği üret' : 'Önce ne hazırlamamı istediğinizi yazın.'}
           >
-            Gönder
-            <SendIcon size={15} />
+            {sending ? 'Hazırlanıyor…' : 'Gönder'}
+            {!sending && <SendIcon size={15} />}
           </Button>
         </div>
       </div>
-
-      {sendError && (
-        <div className="mt-3 rounded-xl border border-border bg-surface p-4">
-          <p className="flex items-start gap-2 text-sm text-color-error-strong" role="alert">
-            <InfoIcon size={15} className="mt-0.5 shrink-0" />
-            {sendError}
-          </p>
-          {lastRequestRef.current && (
-            <Button variant="secondary" size="sm" className="mt-3" onClick={handleRegenerate}>
-              Yeniden dene
-            </Button>
-          )}
-        </div>
-      )}
-
-      {result && (
-        <section aria-label="Üretilen içerik" className="mt-3 rounded-2xl border border-border bg-surface p-5">
-          <div className="flex items-center justify-between gap-3">
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-text-muted">Üretilen İçerik</h3>
-            <Button variant="secondary" size="sm" loading={sending} onClick={handleRegenerate}>
-              Yeniden Üret
-            </Button>
-          </div>
-          <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-text-primary">{result.content}</p>
-          <p className="mt-3 text-[11px] text-text-muted">Model: {result.model}</p>
-        </section>
-      )}
 
       {notice && (
         <p className="mt-2 flex items-start gap-2 text-xs text-color-error-strong" role="alert">
@@ -481,8 +625,14 @@ export function AgentComposer() {
         </p>
       )}
 
+      {pendingEntries.length > 0 && (
+        <p className="mt-2 text-xs text-text-secondary">
+          {pendingEntries.length} istek hazırlanıyor. Bu sayfadan ayrılmayın; sonuç burada görünecek.
+        </p>
+      )}
+
       {workspaceChecked && workspaceId && (
-        <div className="mt-5">
+        <div className="mt-6">
           <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-text-muted">
             Son medyalar
           </p>
@@ -504,7 +654,7 @@ export function AgentComposer() {
       )}
 
       {/* Örnek istekler — yalnızca alanı doldurur, cevap üretmez. */}
-      <div className="mt-5">
+      <div className="mt-6">
         <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-text-muted">
           Örnek istekler
         </p>
