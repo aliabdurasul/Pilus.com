@@ -117,6 +117,30 @@ export async function POST(request: Request) {
     sourceMediaId = body.sourceMediaId
   }
 
+  // Optional catalog linkage (Composer product selector) — ownership checked
+  // through the workspace chain (catalog_items is workspace-scoped), and
+  // product facts injected into the prompt from the database, never invented.
+  let catalogPromptContext: string | null = null
+  let catalogItemId: string | null = null
+  if (typeof body.catalogItemId === 'string' && UUID_RE.test(body.catalogItemId)) {
+    const { data: item } = await supabase
+      .from('catalog_items')
+      .select('id, workspace_id, name, description, price, currency, type')
+      .eq('id', body.catalogItemId)
+      .maybeSingle()
+    if (!item || item.workspace_id !== workspaceId) {
+      return NextResponse.json({ error: 'Belirtilen ürün/hizmet bulunamadı veya size ait değil.' }, { status: 403 })
+    }
+    catalogItemId = (item as { id: string }).id
+    const typed = item as { name: string; description: string | null; price: number | null; currency: string | null; type: string }
+    const kind = typed.type === 'service' ? 'Hizmet' : 'Ürün'
+    const priceText =
+      typed.price === null
+        ? 'FİYAT BELİRTİLMEMİŞ (fiyat uydurma; gerekiyorsa [FİYAT] yer tutucusu kullan)'
+        : new Intl.NumberFormat('tr-TR', { style: 'currency', currency: typed.currency || 'TRY' }).format(Number(typed.price))
+    catalogPromptContext = `Ürün/hizmet bağlamı: [${kind}] ${typed.name} — ${typed.description ?? 'açıklama yok'} — ${priceText}`
+  }
+
   // Optional idempotency: the same clientRequestId returns the original job.
   const clientRequestId =
     typeof body.clientRequestId === 'string' && UUID_RE.test(body.clientRequestId)
@@ -164,7 +188,9 @@ export async function POST(request: Request) {
     user_id: user.id,
     workspace_id: workspaceId,
     source_media_id: sourceMediaId,
+    catalog_item_id: catalogItemId,
     params: validated.value,
+    promptContext: catalogPromptContext,
     provider: textConfig.provider,
     model: textConfig.model,
     client_request_id: clientRequestId,

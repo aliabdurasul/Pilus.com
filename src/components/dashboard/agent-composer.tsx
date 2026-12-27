@@ -2,8 +2,9 @@
 
 // Agent message composer. Media upload works end-to-end: files go straight
 // from the browser to the private Supabase Storage bucket (XHR progress),
-// then /api/media registers server-validated metadata. Sending stays disabled
-// until the AI backend exists — the composer never fakes answers.
+// then /api/media registers server-validated metadata. Text generation is
+// live (Phase 2.6.2): send posts a real generation job and renders the
+// result — the composer never fakes answers.
 
 import * as React from 'react'
 import { Button } from '@/components/ui/button'
@@ -47,6 +48,8 @@ export function AgentComposer() {
   const [workspaceId, setWorkspaceId] = React.useState<string | null>(null)
   const [workspaceChecked, setWorkspaceChecked] = React.useState(false)
   const [notice, setNotice] = React.useState('')
+  const [catalogItems, setCatalogItems] = React.useState<Array<{ id: string; name: string; type: string }>>([])
+  const [selectedCatalogItemId, setSelectedCatalogItemId] = React.useState('')
 
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const xhrsRef = React.useRef(new Map<string, XMLHttpRequest>())
@@ -74,6 +77,17 @@ export function AgentComposer() {
       if (!workspaceId) {
         setLibraryLoading(false)
         return
+      }
+
+      // Catalog items for the product selector (real API, ownership-scoped).
+      const catalogRes = await fetch('/api/catalog')
+      if (catalogRes.ok && mounted) {
+        const catalogBody = await catalogRes.json().catch(() => null)
+        setCatalogItems(
+          (Array.isArray(catalogBody?.items) ? catalogBody.items : [])
+            .filter((item: { is_active?: boolean }) => item.is_active !== false)
+            .map((item: { id: string; name: string; type: string }) => ({ id: item.id, name: item.name, type: item.type }))
+        )
       }
 
       const mediaRes = await fetch(`/api/media?limit=${LIBRARY_SIZE}`)
@@ -294,8 +308,57 @@ export function AgentComposer() {
     ])
   }
 
-  // AI bağlantısı olmadığı için gönderim henüz mümkün değil.
-  const canSend = false
+  // Text generation is live since Phase 2.6.2: send posts a real generation
+  // job through /api/ai/generations (product context included when selected).
+  const [sending, setSending] = React.useState(false)
+  const [result, setResult] = React.useState<{ content: string; model: string } | null>(null)
+  const [sendError, setSendError] = React.useState<string | null>(null)
+  const lastRequestRef = React.useRef<{ prompt: string; catalogItemId: string | null } | null>(null)
+
+  const canSend = workspaceChecked && !!workspaceId && value.trim().length > 0 && !sending
+
+  const sendPrompt = async (prompt: string, catalogItemId: string | null) => {
+    setSending(true)
+    setSendError(null)
+    setResult(null)
+    lastRequestRef.current = { prompt, catalogItemId }
+    try {
+      const res = await fetch('/api/ai/generations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt,
+          clientRequestId: crypto.randomUUID(),
+          ...(catalogItemId ? { catalogItemId } : {}),
+        }),
+      })
+      const body = await res.json().catch(() => null)
+      if (!res.ok) {
+        setSendError(body?.error ?? 'İçerik üretilemedi. Lütfen tekrar deneyin.')
+        return
+      }
+      if (body?.job?.status === 'completed' && body?.asset?.content) {
+        setResult({ content: body.asset.content, model: body.job.model })
+      } else {
+        setSendError(body?.job?.error_message ?? body?.error ?? 'İçerik üretilemedi. Lütfen tekrar deneyin.')
+      }
+    } catch {
+      setSendError('İçerik üretilemedi. Lütfen tekrar deneyin.')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const handleSend = () => {
+    if (!canSend) return
+    void sendPrompt(value.trim(), selectedCatalogItemId || null)
+  }
+
+  const handleRegenerate = () => {
+    const last = lastRequestRef.current
+    if (!last || sending) return
+    void sendPrompt(last.prompt, last.catalogItemId)
+  }
 
   return (
     <div>
@@ -317,6 +380,30 @@ export function AgentComposer() {
           onRetry={handleRetry}
           onRemove={(attachment) => void handleRemove(attachment)}
         />
+
+        {catalogItems.length > 0 && (
+          <div className="border-t border-border px-5 py-3">
+            <label htmlFor="agent-product" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-text-muted">
+              Ürün / Hizmet (opsiyonel)
+            </label>
+            <select
+              id="agent-product"
+              value={selectedCatalogItemId}
+              onChange={(event) => setSelectedCatalogItemId(event.target.value)}
+              className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+            >
+              <option value="">Seçilmedi — genel içerik</option>
+              {catalogItems.map((item) => (
+                <option key={item.id} value={item.id}>
+                  [{item.type === 'service' ? 'Hizmet' : 'Ürün'}] {item.name}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-text-muted">
+              Seçtiğiniz ürünün adı, açıklaması ve gerçek fiyatı içeriğe bağlam olarak eklenir; bilinmeyen bilgiler uydurulmaz.
+            </p>
+          </div>
+        )}
 
         <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
           <input
@@ -349,8 +436,10 @@ export function AgentComposer() {
           <Button
             variant="primary"
             size="sm"
+            loading={sending}
             disabled={!canSend}
-            title="AI bağlantısı aktif olduğunda gönderim açılacak."
+            onClick={handleSend}
+            title={canSend ? 'İçeriği üret' : 'Önce ne hazırlamamı istediğinizi yazın.'}
           >
             Gönder
             <SendIcon size={15} />
@@ -358,12 +447,32 @@ export function AgentComposer() {
         </div>
       </div>
 
-      {/* Nedenler açıkça belirtilir: gönderim AI backend'i bekliyor. */}
-      <p className="mt-3 flex items-start gap-2 text-xs text-text-secondary">
-        <InfoIcon size={14} className="mt-0.5 shrink-0 text-text-muted" />
-        Fotoğraf ve video yüklemeleri çalışıyor; yüklediğiniz medya görevlerinizde
-        kullanılacak. Mesaj gönderme ise AI bağlantısı aktif olduğunda açılacak.
-      </p>
+      {sendError && (
+        <div className="mt-3 rounded-xl border border-border bg-surface p-4">
+          <p className="flex items-start gap-2 text-sm text-color-error-strong" role="alert">
+            <InfoIcon size={15} className="mt-0.5 shrink-0" />
+            {sendError}
+          </p>
+          {lastRequestRef.current && (
+            <Button variant="secondary" size="sm" className="mt-3" onClick={handleRegenerate}>
+              Yeniden dene
+            </Button>
+          )}
+        </div>
+      )}
+
+      {result && (
+        <section aria-label="Üretilen içerik" className="mt-3 rounded-2xl border border-border bg-surface p-5">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-text-muted">Üretilen İçerik</h3>
+            <Button variant="secondary" size="sm" loading={sending} onClick={handleRegenerate}>
+              Yeniden Üret
+            </Button>
+          </div>
+          <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-text-primary">{result.content}</p>
+          <p className="mt-3 text-[11px] text-text-muted">Model: {result.model}</p>
+        </section>
+      )}
 
       {notice && (
         <p className="mt-2 flex items-start gap-2 text-xs text-color-error-strong" role="alert">

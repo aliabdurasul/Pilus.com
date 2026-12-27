@@ -260,7 +260,7 @@ export async function generateText(
  * common case of models wrapping JSON in markdown code fences even in JSON
  * mode. Throws AiTextError('invalid_response') when no JSON object is found.
  */
-export function extractJsonContent<T = unknown>(result: AiTextResult): T {
+export function extractJsonContent<T = unknown>(result: { content: string }): T {
   let text = result.content.trim()
   const fenceMatch = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/)
   if (fenceMatch) {

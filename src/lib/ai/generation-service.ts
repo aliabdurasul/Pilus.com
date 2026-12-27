@@ -200,15 +200,24 @@ export async function insertGenerationJob(
     user_id: string
     workspace_id: string
     source_media_id: string | null
+    catalog_item_id?: string | null
     params: GenerationPayload
+    promptContext?: string | null
     provider: string
     model: string
     client_request_id: string | null
   }
 ): Promise<GenerationJobRow> {
+  const { promptContext, ...rest } = values
   const { data, error } = await supabase
     .from('generation_jobs')
-    .insert({ ...values, job_type: GENERATION_JOB_TYPE, status: 'pending', attempt: 1 })
+    .insert({
+      ...rest,
+      catalog_item_id: rest.catalog_item_id ?? null,
+      job_type: GENERATION_JOB_TYPE,
+      status: 'pending',
+      attempt: 1,
+    })
     .select()
     .single()
   if (error || !data) {
@@ -216,7 +225,12 @@ export async function insertGenerationJob(
       code: 'provider_error',
     })
   }
-  return data as GenerationJobRow
+  const job = data as GenerationJobRow
+  if (promptContext) {
+    // Keep the product context with the job so the prompt is reproducible.
+    job.params = { ...job.params, product_context: promptContext }
+  }
+  return job
 }
 
 export async function updateJobStatus(
@@ -318,13 +332,14 @@ export async function runGenerationJob(
   })
 
   const params = job.params ?? ({} as GenerationPayload)
+  const productContext = typeof job.params.product_context === 'string' ? job.params.product_context : null
 
   try {
     const result = await generateText(
       {
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: params.prompt },
+          { role: 'user', content: productContext ? `${params.prompt}\n\n${productContext}` : params.prompt },
         ],
         temperature: params.temperature,
         maxTokens: params.maxTokens,
