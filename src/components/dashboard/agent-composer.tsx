@@ -45,6 +45,7 @@ interface ThreadEntry {
   key: string
   prompt: string
   productLabel: string | null
+  catalogItemId: string | null
   status: 'pending' | 'completed' | 'failed'
   content?: string
   model?: string
@@ -355,6 +356,7 @@ export function AgentComposer() {
         key: entryKey,
         prompt,
         productLabel,
+        catalogItemId,
         status: 'pending',
         startedAt: Date.now(),
       },
@@ -481,6 +483,14 @@ export function AgentComposer() {
                     <Button variant="secondary" size="sm" onClick={() => void handleCopy(entry)}>
                       <CopyIcon size={14} />
                       {copiedKey === entry.key ? 'Kopyalandı' : 'Kopyala'}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={sending}
+                      onClick={() => void sendPrompt(entry.prompt, entry.catalogItemId)}
+                    >
+                      Yeniden dene
                     </Button>
                     <span className="text-[11px] text-text-muted">
                       {entry.productLabel ? `Ürün: ${entry.productLabel} · ` : ''}Model: {entry.model ?? '—'}
