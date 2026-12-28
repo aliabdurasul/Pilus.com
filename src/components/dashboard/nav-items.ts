@@ -3,12 +3,16 @@
 
 import type { ComponentType } from 'react'
 import {
-  AtSignIcon,
+  BarChartIcon,
   BookOpenIcon,
   BuildingIcon,
+  HomeIcon,
+  ImagesIcon,
   ListChecksIcon,
+  MessageSquareIcon,
   SettingsIcon,
   SparklesIcon,
+  UserIcon,
   type IconProps,
 } from './icons'
 
@@ -23,7 +27,7 @@ export type NavItem = {
 export const PRIMARY_NAV: NavItem[] = [
   {
     href: '/dashboard',
-    label: 'Agent',
+    label: 'AI Workspace',
     icon: SparklesIcon,
     match: (path) => path === '/dashboard',
   },
@@ -34,10 +38,33 @@ export const PRIMARY_NAV: NavItem[] = [
     match: (path) => path.startsWith('/dashboard/tasks'),
   },
   {
-    href: '/dashboard/channels',
-    label: 'Kanallar',
-    icon: AtSignIcon,
-    match: (path) => path.startsWith('/dashboard/channels'),
+    href: '/dashboard/library',
+    label: 'İçerik Kütüphanesi',
+    icon: ImagesIcon,
+    match: (path) => path.startsWith('/dashboard/library'),
+  },
+  {
+    href: '/dashboard/performance',
+    label: 'Performans',
+    icon: BarChartIcon,
+    match: (path) => path.startsWith('/dashboard/performance'),
+  },
+]
+
+// Business management section, below the separator in the sidebar.
+// On mobile these stay reachable through the Settings screen.
+export const BUSINESS_NAV: NavItem[] = [
+  {
+    href: '/dashboard/workspace',
+    label: 'İşletme Profili',
+    icon: BuildingIcon,
+    match: (path) => path.startsWith('/dashboard/workspace'),
+  },
+  {
+    href: '/dashboard/catalog',
+    label: 'Ürün Kataloğu',
+    icon: BookOpenIcon,
+    match: (path) => path.startsWith('/dashboard/catalog'),
   },
   {
     href: '/dashboard/settings',
@@ -47,19 +74,36 @@ export const PRIMARY_NAV: NavItem[] = [
   },
 ]
 
-// Business management section, below the separator in the sidebar.
-// On mobile these stay reachable through the Settings screen.
-export const BUSINESS_NAV: NavItem[] = [
+// Mobile bottom tab bar (compact labels, 5 items max).
+export const MOBILE_NAV: NavItem[] = [
+  {
+    href: '/dashboard',
+    label: 'AI',
+    icon: MessageSquareIcon,
+    match: (path) => path === '/dashboard',
+  },
+  {
+    href: '/dashboard/tasks',
+    label: 'Görevler',
+    icon: ListChecksIcon,
+    match: (path) => path.startsWith('/dashboard/tasks'),
+  },
+  {
+    href: '/dashboard/library',
+    label: 'İçerik',
+    icon: ImagesIcon,
+    match: (path) => path.startsWith('/dashboard/library'),
+  },
   {
     href: '/dashboard/workspace',
-    label: 'İşletmeler',
-    icon: BuildingIcon,
+    label: 'Profil',
+    icon: UserIcon,
     match: (path) => path.startsWith('/dashboard/workspace'),
   },
   {
-    href: '/dashboard/catalog',
-    label: 'Katalog',
-    icon: BookOpenIcon,
-    match: (path) => path.startsWith('/dashboard/catalog'),
+    href: '/dashboard/settings',
+    label: 'Ayarlar',
+    icon: SettingsIcon,
+    match: (path) => path.startsWith('/dashboard/settings'),
   },
 ]

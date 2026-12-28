@@ -81,6 +81,7 @@ export function DashboardSidebar() {
         <div className="space-y-1">{BUSINESS_NAV.map(renderLink)}</div>
       </nav>
 
+
       {/* Account */}
       <div className="shrink-0 border-t border-border p-4">
         <div className="mb-3 flex items-center gap-3">

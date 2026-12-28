@@ -100,17 +100,25 @@ describe('model registry routing', () => {
     expect(model!.key).toBe('gemini-3.5-flash-lite') // fast beats quality 4 slow
   })
 
-  it('returns no model for capabilities without an implemented adapter', () => {
-    expect(selectModel('image_generation')).toBeNull()
+  it('routes image capabilities to the Cloudflare adapter; video has none', () => {
+    // Image adapter implemented in Phase 2.6.3 (Cloudflare multipart)
+    const imageModel = selectModel('image_generation')
+    expect(imageModel?.key).toBe('cf-flux-2-klein-4b')
+    expect(selectModel('image_editing')?.key).toBe('cf-flux-2-klein-4b')
+    // Video adapter not implemented — honest "not available"
     expect(selectModel('video_generation')).toBeNull()
     expect(() => {
-      throw new NoModelAvailableError('image_generation')
+      throw new NoModelAvailableError('video_generation')
     }).toThrow(NoModelAvailableError)
   })
 
-  it('adapter support map blocks image/video capabilities for chat adapters', () => {
+  it('adapter support map reflects implemented adapters', () => {
     expect(adapterSupports('gemini', 'text_generation')).toBe(true)
-    expect(adapterSupports('gemini', 'image_generation')).toBe(false)
+    // Gemini image adapter implemented in Phase 2.6.3 (image-adapter.ts)
+    expect(adapterSupports('gemini', 'image_generation')).toBe(true)
+    expect(adapterSupports('gemini', 'image_editing')).toBe(true)
+    // Video adapter not implemented — registry entries never route
+    expect(adapterSupports('gemini', 'video_generation')).toBe(false)
     expect(adapterSupports('nvidia-nim', 'video_generation')).toBe(false)
   })
 

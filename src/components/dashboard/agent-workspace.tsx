@@ -1,17 +1,17 @@
 'use client'
 
-// SERVER-CLIENT Agent workspace: a fixed-height vertical layout for the Agent
-// screen — scrollable top area (header + AI recommendations + request/result
-// history) and a sticky bottom composer. Only the top area scrolls; the
-// composer stays reachable on desktop and mobile (dvh + tab-bar offsets).
+// SERVER-CLIENT Agent workspace: fixed-height vertical layout — scrollable
+// conversation area (AI recommendations + persistent message history) and a
+// sticky bottom composer. Only the conversation area scrolls; the composer
+// stays reachable on desktop and mobile (dvh + tab-bar offsets).
 //
-// Media upload logic is unchanged (Phase 2.5): direct-to-storage XHR with
-// progress + server-validated registration. Text generation posts real
-// generation jobs; Reklam Görseli mode runs the image creative pipeline
-// (analyze/edit via provider adapter + programmatic Turkish overlay) —
-// results are never faked, and loading is a single honest aggregate.
+// Conversation persistence: messages live in the conversations tables
+// (Phase 2.7.1) and survive reloads. The unified composer routes
+// automatically: image attachments → creative pipeline, plain text → text
+// generation. Results are never faked.
 
 import * as React from 'react'
+import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { env } from '@/lib/env'
 import { supabase } from '@/lib/supabase/client'
@@ -27,12 +27,6 @@ import {
 } from '@/lib/media'
 import { MediaAttachmentList, MediaLibraryStrip, type ComposerAttachment, type LibraryItem } from '@/components/dashboard/media-attachments'
 import { CopyIcon, ImagePlusIcon, InfoIcon, SendIcon } from '@/components/dashboard/icons'
-
-const EXAMPLE_REQUESTS = [
-  'Yeni ürünüm için Instagram gönderisi hazırla.',
-  'Bu fotoğraf için açıklama yaz.',
-  'Hafta sonu kampanyamı duyur.',
-]
 
 const MAX_ATTACHMENTS = 10
 const LIBRARY_SIZE = 8
@@ -57,6 +51,37 @@ interface ThreadEntry {
   model?: string
   error?: string
   startedAt: number
+  /** Persisted message ids (user + assistant) for this entry. */
+  messageIds?: string[]
+  conversationId?: string
+}
+
+interface MediaPreview {
+  id: string
+  previewUrl: string
+  filename: string
+}
+
+interface AssetPreview {
+  job_id: string
+  asset_id: string
+  previewUrl: string
+  format: string | null
+}
+
+interface ConversationListItem {
+  id: string
+  title: string
+  updated_at: string
+}
+
+interface ConversationMessage {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  media_ids: string[]
+  generation_job_id: string | null
+  created_at: string
 }
 
 export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
@@ -74,19 +99,72 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
   const [copiedKey, setCopiedKey] = React.useState<string | null>(null)
   const [dragActive, setDragActive] = React.useState(false)
 
+  // Conversation persistence state
+  const [conversationId, setConversationId] = React.useState<string | null>(null)
+  const [conversationTitle, setConversationTitle] = React.useState<string | null>(null)
+  const [conversations, setConversations] = React.useState<ConversationListItem[]>([])
+  const [conversationsOpen, setConversationsOpen] = React.useState(false)
+  const [hydratedMedia, setHydratedMedia] = React.useState<MediaPreview[]>([])
+  const [hydratedAssets, setHydratedAssets] = React.useState<AssetPreview[]>([])
+  const [historyLoading, setHistoryLoading] = React.useState(true)
+
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const xhrsRef = React.useRef(new Map<string, XMLHttpRequest>())
   const scrollRef = React.useRef<HTMLDivElement>(null)
 
   const sending = thread.some((entry) => entry.status === 'pending')
 
-  // Auto-scroll: when a request is added or its result arrives, bring the
-  // newest entry (top of the thread) into view.
+  // Auto-scroll to the newest entry (top of the thread) when it is added or
+  // its result arrives.
   const threadSignature = `${thread.length}:${thread.map((e) => e.status).join('|')}`
   React.useEffect(() => {
     if (thread.length === 0) return
     scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
-  }, [threadSignature]) // eslint-disable-line react-hooks/exhaustive-deps -- signature is intentional
+  }, [threadSignature]) // eslint-disable-line react-hooks/exhaustive-deps -- intentional signature
+
+  const loadConversation = React.useCallback(async (conversationId: string) => {
+    setHistoryLoading(true)
+    const res = await fetch(`/api/conversations/${conversationId}`)
+    if (res.ok) {
+      const body = await res.json().catch(() => null)
+      setConversationId(conversationId)
+      setConversationTitle(body?.conversation?.title ?? null)
+      setHydratedMedia(body?.media ?? [])
+      setHydratedAssets(body?.assets ?? [])
+      // Rebuild the thread from persisted messages (chronological).
+      // Each user message becomes an entry; the next assistant message
+      // completes it. User messages without an assistant reply are honest
+      // failed entries — nothing is dropped.
+      const entries: ThreadEntry[] = []
+      let lastUserEntry: ThreadEntry | null = null
+      for (const msg of body?.messages ?? []) {
+        if (msg.role === 'user') {
+          const entry: ThreadEntry = {
+            key: msg.id,
+            prompt: msg.text,
+            productLabel: null,
+            catalogItemId: msg.catalog_item_id,
+            kind: 'text',
+            status: 'failed',
+            error: 'Üretim tamamlanmadı.',
+            startedAt: Date.parse(msg.created_at),
+            conversationId: conversationId as string,
+          }
+          entries.push(entry)
+          lastUserEntry = entry
+        } else if (msg.role === 'assistant' && lastUserEntry) {
+          const asset = (body?.assets ?? []).find((a: { job_id: string }) => a.job_id === msg.generation_job_id)
+          lastUserEntry.kind = asset ? 'image' : 'text'
+          lastUserEntry.status = 'completed'
+          if (asset?.previewUrl) lastUserEntry.imageUrl = asset.previewUrl
+          else if (msg.text) lastUserEntry.content = msg.text
+          lastUserEntry = null
+        }
+      }
+      setThread(entries)
+    }
+    setHistoryLoading(false)
+  }, [])
 
   // The one-workspace rule lets the client resolve the upload scope up front;
   // the server re-verifies ownership before registering anything.
@@ -124,6 +202,20 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
         )
       }
 
+      // Existing conversations (newest first).
+      const convRes = await fetch('/api/conversations')
+      if (convRes.ok && mounted) {
+        const convBody = await convRes.json().catch(() => null)
+        const list = (Array.isArray(convBody?.conversations) ? convBody.conversations : []) as ConversationListItem[]
+        setConversations(list)
+        if (list.length > 0) {
+          setConversationId(list[0].id)
+          setConversationTitle(list[0].title)
+          await loadConversation(list[0].id)
+          return
+        }
+      }
+
       const mediaRes = await fetch(`/api/media?limit=${LIBRARY_SIZE}`)
       if (!mediaRes.ok || !mounted) {
         if (mounted) setLibraryLoading(false)
@@ -140,7 +232,7 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
     return () => {
       mounted = false
     }
-  }, [])
+  }, [loadConversation])
 
   React.useEffect(() => {
     const xhrs = xhrsRef.current
@@ -348,10 +440,36 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
   }, [catalogItems, selectedCatalogItemId])
 
   // ---------------------------------------------------------------------------
-  // Send: creates a thread entry; the inline API returns the final result.
-  // Duplicate submissions are blocked by the `sending` state.
+  // Send: unified routing — image attachments → creative pipeline, plain
+  // text → text generation. The user message is persisted first, then the
+  // assistant reply is persisted with the generation job reference.
   // ---------------------------------------------------------------------------
-  const sendPrompt = async (prompt: string, catalogItemId: string | null) => {
+  const ensureConversation = async (): Promise<string | null> => {
+    if (conversationId) return conversationId
+    const res = await fetch('/api/conversations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(workspaceId ? { workspaceId } : {}),
+    })
+    if (!res.ok) return null
+    const body = await res.json().catch(() => null)
+    const id = body?.conversation?.id ?? null
+    if (id) {
+      setConversationId(id)
+      setConversations((prev) => [{ id, title: body.conversation.title, updated_at: body.conversation.updated_at }, ...prev])
+    }
+    return id
+  }
+
+  const persistMessage = async (conversationId: string, role: 'user' | 'assistant', text: string, refs: { mediaIds?: string[]; generationJobId?: string | null; catalogItemId?: string | null }) => {
+    await fetch(`/api/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role, text, ...refs }),
+    }).catch(() => undefined)
+  }
+
+  const sendPrompt = async (prompt: string, catalogItemId: string | null, mediaIds: string[] = []) => {
     const entryKey = crypto.randomUUID()
     const label = catalogItems.find((c) => c.id === catalogItemId)?.name ?? null
 
@@ -368,6 +486,10 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
       ...prev,
     ])
 
+    // Persist conversation + user message before generation.
+    const convId = await ensureConversation()
+    if (convId) await persistMessage(convId, 'user', prompt, { mediaIds, catalogItemId })
+
     try {
       const res = await fetch('/api/ai/generations', {
         method: 'POST',
@@ -382,6 +504,11 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
 
       let patch: Partial<ThreadEntry>
       if (res.ok && body?.job?.status === 'completed' && body?.asset?.content) {
+        // Persist the assistant reply BEFORE updating the thread — the UI
+        // reflects persisted state, so a fast reload never loses the result.
+        if (convId) {
+          await persistMessage(convId, 'assistant', body.asset.content, { generationJobId: body.job.id })
+        }
         patch = {
           status: 'completed',
           content: body.asset.content,
@@ -414,7 +541,13 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
     }
   }
 
-  const canSend = workspaceChecked && !!workspaceId && value.trim().length > 0 && !sending
+  const canSend =
+    workspaceChecked &&
+    !!workspaceId &&
+    !historyLoading &&
+    !sending &&
+    (value.trim().length > 0 ||
+      attachments.some((a) => a.status === 'uploaded' && a.mediaType === 'image'))
 
   const handleSend = () => {
     if (!canSend) return
@@ -437,8 +570,8 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
   }
 
   // ---------------------------------------------------------------------------
-  // Creative mode (Reklam Görseli): source image + campaign text →
-  // /api/ai/creative → image result with programmatic Turkish overlay.
+  // Reklam Görseli modu: kaynak görsel + kampanya metinleri →
+  // /api/ai/creative → görsel sonuç (programatik Türkçe overlay dahil).
   // ---------------------------------------------------------------------------
   const [creativeMode, setCreativeMode] = React.useState(false)
   const [campaignTitle, setCampaignTitle] = React.useState('')
@@ -486,11 +619,7 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
 
       let patch: Partial<ThreadEntry>
       if (res.ok && body?.asset?.previewUrl) {
-        patch = {
-          status: 'completed',
-          imageUrl: body.asset.previewUrl,
-          model: body.job?.model,
-        }
+        patch = { status: 'completed', imageUrl: body.asset.previewUrl, model: body.job?.model }
       } else {
         patch = { status: 'failed', error: body?.error ?? 'Görsel üretilemedi. Lütfen tekrar deneyin.' }
       }
@@ -523,7 +652,7 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
         void pickFiles(event.dataTransfer?.files ?? null)
       }}
     >
-      {/* Scrollable workspace: header + recommendations + request/result history */}
+      {/* Scrollable workspace: header + conversations + recommendations + thread */}
       <div ref={scrollRef} data-agent-scroll className="flex-1 overflow-y-auto px-4 pt-6 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-3xl pb-8">
           {children}
@@ -533,7 +662,8 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
               <h2 className="text-lg font-bold text-text-primary">İstek ve Sonuçlar</h2>
               <div className="mt-4 space-y-4">
                 {thread.map((entry) => (
-                  <article key={entry.key} className="rounded-2xl border border-border bg-surface p-5">                    <div className="flex items-start justify-between gap-3">
+                  <article key={entry.key} className="rounded-2xl border border-border bg-surface p-5">
+                    <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">İsteğiniz</p>
                         <p className="mt-1 whitespace-pre-wrap text-sm text-text-primary">{entry.prompt}</p>
@@ -588,7 +718,7 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
                             variant="ghost"
                             size="sm"
                             disabled={sending}
-                            onClick={() => void sendCreative()}
+                            onClick={() => void sendPrompt(entry.prompt, entry.catalogItemId)}
                           >
                             Yeniden dene
                           </Button>
@@ -644,25 +774,6 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
               </div>
             </section>
           )}
-
-          {/* Örnek istekler — seçildiğinde alttaki composer alanını doldurur. */}
-          <section aria-labelledby="examples-title" className="mt-8">
-            <h2 id="examples-title" className="text-lg font-bold text-text-primary">
-              Hızlı Başlangıç
-            </h2>
-            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-              {EXAMPLE_REQUESTS.map((example) => (
-                <button
-                  key={example}
-                  type="button"
-                  onClick={() => setValue(example)}
-                  className="rounded-full border border-border bg-surface px-4 py-2 text-left text-sm text-text-secondary transition-colors hover:border-brand-primary/40 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus focus-visible:ring-offset-2"
-                >
-                  {example}
-                </button>
-              ))}
-            </div>
-          </section>
         </div>
       </div>
 
@@ -719,75 +830,6 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
                     </option>
                   ))}
                 </select>
-              </div>
-            )}
-
-            {/* Mod seçimi: Metin | Reklam Görseli */}
-            <div className="flex items-center gap-1 px-4 pt-3" role="group" aria-label="İçerik modu">
-              <button
-                type="button"
-                aria-pressed={!creativeMode}
-                onClick={() => setCreativeMode(false)}
-                className={[
-                  'rounded-full px-3 py-1 text-xs font-semibold transition-colors',
-                  !creativeMode ? 'bg-soft text-brand-primary' : 'text-text-muted hover:text-text-primary',
-                ].join(' ')}
-              >
-                Metin
-              </button>
-              <button
-                type="button"
-                aria-pressed={creativeMode}
-                onClick={() => setCreativeMode(true)}
-                className={[
-                  'rounded-full px-3 py-1 text-xs font-semibold transition-colors',
-                  creativeMode ? 'bg-soft text-brand-primary' : 'text-text-muted hover:text-text-primary',
-                ].join(' ')}
-              >
-                Reklam Görseli
-              </button>
-            </div>
-
-            {creativeMode && (
-              <div className="px-4 pt-2">
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    value={campaignTitle}
-                    onChange={(event) => setCampaignTitle(event.target.value)}
-                    placeholder="Kampanya başlığı (opsiyonel)"
-                    maxLength={80}
-                    className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
-                    aria-label="Kampanya başlığı"
-                  />
-                  <input
-                    value={priceText}
-                    onChange={(event) => setPriceText(event.target.value)}
-                    placeholder="Fiyat (örn. 79,90 TL)"
-                    maxLength={40}
-                    className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
-                    aria-label="Fiyat"
-                  />
-                  <input
-                    value={discountText}
-                    onChange={(event) => setDiscountText(event.target.value)}
-                    placeholder="İndirim (örn. %20)"
-                    maxLength={60}
-                    className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
-                    aria-label="İndirim"
-                  />
-                  <select
-                    value={format}
-                    onChange={(event) => setFormat(event.target.value as '1:1' | '4:5')}
-                    className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
-                    aria-label="Görsel formatı"
-                  >
-                    <option value="4:5">Instagram 4:5</option>
-                    <option value="1:1">Kare 1:1</option>
-                  </select>
-                </div>
-                <p className="mt-1.5 text-[11px] text-text-muted">
-                  Metinler programatik olarak eklenir — AI görsele yazmaz, fiyatlar her zaman doğru görünür.
-                </p>
               </div>
             )}
 

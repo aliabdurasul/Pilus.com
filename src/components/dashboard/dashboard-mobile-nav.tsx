@@ -7,7 +7,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { PRIMARY_NAV } from './nav-items'
+import { MOBILE_NAV } from './nav-items'
 
 export function DashboardMobileNav() {
   const pathname = usePathname()
@@ -34,8 +34,8 @@ export function DashboardMobileNav() {
         className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface md:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
-        <div className="grid grid-cols-4">
-          {PRIMARY_NAV.map((item) => {
+        <div className="grid grid-cols-5">
+          {MOBILE_NAV.map((item) => {
             const active = item.match(pathname)
             const Icon = item.icon
             return (
