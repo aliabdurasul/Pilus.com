@@ -566,7 +566,40 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
                       </div>
                     )}
 
-                    {entry.status === 'completed' && entry.content && (
+                    {entry.status === 'completed' && entry.kind === 'image' && entry.imageUrl && (
+                      <div className="mt-4 rounded-xl bg-bg-primary p-4">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- kısa ömürlü signed URL */}
+                        <img
+                          src={entry.imageUrl}
+                          alt="Üretilen reklam görseli"
+                          className="max-h-96 w-auto max-w-full rounded-lg border border-border"
+                        />
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                          <a
+                            href={entry.imageUrl}
+                            download
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-9 items-center rounded-lg border border-border bg-surface px-3 text-sm font-medium text-text-secondary transition-colors hover:border-brand-primary/40 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+                          >
+                            İndir
+                          </a>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={sending}
+                            onClick={() => void sendCreative()}
+                          >
+                            Yeniden dene
+                          </Button>
+                          <span className="text-[11px] text-text-muted">
+                            {entry.productLabel ? `Ürün: ${entry.productLabel} · ` : ''}Model: {entry.model ?? '—'}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {entry.status === 'completed' && entry.kind === 'text' && entry.content && (
                       <div className="mt-4 rounded-xl bg-bg-primary p-4">
                         <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-primary">{entry.content}</p>
                         <div className="mt-3 flex flex-wrap items-center gap-2">
