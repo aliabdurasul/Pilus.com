@@ -15,12 +15,13 @@
 //   AI_TEXT_MODEL     → model id, e.g. meta/llama-3.3-70b-instruct
 //   AI_TEXT_TIMEOUT_MS → optional, default 30000 (clamped to 120000)
 
-export type AiProviderId = 'nvidia-nim' | 'openai' | 'gemini' | 'custom'
+export type AiProviderId = 'nvidia-nim' | 'openai' | 'gemini' | 'cloudflare' | 'custom'
 
 export const AI_PROVIDER_IDS: readonly AiProviderId[] = [
   'nvidia-nim',
   'openai',
   'gemini',
+  'cloudflare',
   'custom',
 ] as const
 

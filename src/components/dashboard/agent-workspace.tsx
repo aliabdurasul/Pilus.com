@@ -7,8 +7,9 @@
 //
 // Media upload logic is unchanged (Phase 2.5): direct-to-storage XHR with
 // progress + server-validated registration. Text generation posts real
-// generation jobs — results are never faked, and the loading state is a
-// single honest aggregate (the inline API has no stage events).
+// generation jobs; Reklam Görseli mode runs the image creative pipeline
+// (analyze/edit via provider adapter + programmatic Turkish overlay) —
+// results are never faked, and loading is a single honest aggregate.
 
 import * as React from 'react'
 import { Button } from '@/components/ui/button'
@@ -49,8 +50,10 @@ interface ThreadEntry {
   prompt: string
   productLabel: string | null
   catalogItemId: string | null
+  kind: 'text' | 'image'
   status: 'pending' | 'completed' | 'failed'
   content?: string
+  imageUrl?: string
   model?: string
   error?: string
   startedAt: number
@@ -358,6 +361,7 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
         prompt,
         productLabel: label,
         catalogItemId,
+        kind: 'text',
         status: 'pending',
         startedAt: Date.now(),
       },
@@ -414,6 +418,10 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
 
   const handleSend = () => {
     if (!canSend) return
+    if (creativeMode) {
+      void sendCreative()
+      return
+    }
     void sendPrompt(value.trim(), selectedCatalogItemId || null)
   }
 
@@ -425,6 +433,74 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
       setTimeout(() => setCopiedKey((current) => (current === entry.key ? null : current)), 2000)
     } catch {
       // Clipboard unavailable (permissions) — content remains visible to select manually.
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Creative mode (Reklam Görseli): source image + campaign text →
+  // /api/ai/creative → image result with programmatic Turkish overlay.
+  // ---------------------------------------------------------------------------
+  const [creativeMode, setCreativeMode] = React.useState(false)
+  const [campaignTitle, setCampaignTitle] = React.useState('')
+  const [priceText, setPriceText] = React.useState('')
+  const [discountText, setDiscountText] = React.useState('')
+  const [format, setFormat] = React.useState<'1:1' | '4:5'>('4:5')
+
+  const uploadedImage = attachments.find(
+    (a) => a.status === 'uploaded' && a.mediaType === 'image' && a.mediaId
+  )
+
+  const sendCreative = async () => {
+    if (!uploadedImage?.mediaId) {
+      setNotice('Reklam görseli için önce bir ürün fotoğrafı yükleyin.')
+      return
+    }
+    const entryKey = crypto.randomUUID()
+    setThread((prev) => [
+      {
+        key: entryKey,
+        prompt: value.trim() || 'Ürün fotoğrafından reklam görseli',
+        productLabel,
+        catalogItemId: selectedCatalogItemId || null,
+        kind: 'image',
+        status: 'pending',
+        startedAt: Date.now(),
+      },
+      ...prev,
+    ])
+
+    try {
+      const res = await fetch('/api/ai/creative', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sourceMediaId: uploadedImage.mediaId,
+          prompt: value.trim() || 'Profesyonel bir reklam görseli hazırla.',
+          format,
+          campaignTitle: campaignTitle.trim() || undefined,
+          priceText: priceText.trim() || undefined,
+          discountText: discountText.trim() || undefined,
+        }),
+      })
+      const body = await res.json().catch(() => null)
+
+      let patch: Partial<ThreadEntry>
+      if (res.ok && body?.asset?.previewUrl) {
+        patch = {
+          status: 'completed',
+          imageUrl: body.asset.previewUrl,
+          model: body.job?.model,
+        }
+      } else {
+        patch = { status: 'failed', error: body?.error ?? 'Görsel üretilemedi. Lütfen tekrar deneyin.' }
+      }
+      setThread((prev) => prev.map((entry) => (entry.key === entryKey ? { ...entry, ...patch } : entry)))
+    } catch {
+      setThread((prev) =>
+        prev.map((entry) =>
+          entry.key === entryKey ? { ...entry, status: 'failed', error: 'Görsel üretilemedi. Lütfen tekrar deneyin.' } : entry
+        )
+      )
     }
   }
 
@@ -610,6 +686,75 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
                     </option>
                   ))}
                 </select>
+              </div>
+            )}
+
+            {/* Mod seçimi: Metin | Reklam Görseli */}
+            <div className="flex items-center gap-1 px-4 pt-3" role="group" aria-label="İçerik modu">
+              <button
+                type="button"
+                aria-pressed={!creativeMode}
+                onClick={() => setCreativeMode(false)}
+                className={[
+                  'rounded-full px-3 py-1 text-xs font-semibold transition-colors',
+                  !creativeMode ? 'bg-soft text-brand-primary' : 'text-text-muted hover:text-text-primary',
+                ].join(' ')}
+              >
+                Metin
+              </button>
+              <button
+                type="button"
+                aria-pressed={creativeMode}
+                onClick={() => setCreativeMode(true)}
+                className={[
+                  'rounded-full px-3 py-1 text-xs font-semibold transition-colors',
+                  creativeMode ? 'bg-soft text-brand-primary' : 'text-text-muted hover:text-text-primary',
+                ].join(' ')}
+              >
+                Reklam Görseli
+              </button>
+            </div>
+
+            {creativeMode && (
+              <div className="px-4 pt-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    value={campaignTitle}
+                    onChange={(event) => setCampaignTitle(event.target.value)}
+                    placeholder="Kampanya başlığı (opsiyonel)"
+                    maxLength={80}
+                    className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+                    aria-label="Kampanya başlığı"
+                  />
+                  <input
+                    value={priceText}
+                    onChange={(event) => setPriceText(event.target.value)}
+                    placeholder="Fiyat (örn. 79,90 TL)"
+                    maxLength={40}
+                    className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+                    aria-label="Fiyat"
+                  />
+                  <input
+                    value={discountText}
+                    onChange={(event) => setDiscountText(event.target.value)}
+                    placeholder="İndirim (örn. %20)"
+                    maxLength={60}
+                    className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+                    aria-label="İndirim"
+                  />
+                  <select
+                    value={format}
+                    onChange={(event) => setFormat(event.target.value as '1:1' | '4:5')}
+                    className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+                    aria-label="Görsel formatı"
+                  >
+                    <option value="4:5">Instagram 4:5</option>
+                    <option value="1:1">Kare 1:1</option>
+                  </select>
+                </div>
+                <p className="mt-1.5 text-[11px] text-text-muted">
+                  Metinler programatik olarak eklenir — AI görsele yazmaz, fiyatlar her zaman doğru görünür.
+                </p>
               </div>
             )}
 

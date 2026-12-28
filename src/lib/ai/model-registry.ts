@@ -70,18 +70,42 @@ export const MODEL_REGISTRY: ModelRegistration[] = [
     enabled: false, // no OPENAI_API_KEY configured
     notes: 'Ücretli; 14 Oca 2027 emeklilik duyurusu mevcut — alternatif değerlendirilmeli.',
   },
-  // Image capabilities: registry entries exist for planning, but no image
-  // adapter is implemented yet, so routing never returns them (see router).
+  // Image capabilities: Cloudflare FLUX 2 Klein 4B — production image provider
+  // (gerçek t2i + i2i testleriyle doğrulandı 27 Ara 2026; 2.7-14 s, $0.00115/görsel).
+  {
+    key: 'cf-flux-2-klein-4b',
+    provider: 'cloudflare',
+    modelId: '@cf/black-forest-labs/flux-2-klein-4b',
+    capabilities: ['image_generation', 'image_editing', 'background_replacement'],
+    quality: 3,
+    speed: 'fast',
+    freeTier: true,
+    enabled: true,
+    notes: 'Workers AI multipart. Ürün kimliği koruma için ek test gerekebilir — görsel inceleme önerilir.',
+  },
+  // Gemini image models: adapter hazır (image-adapter.ts) fakat ücretsiz key
+  // 429 döndürüyor (27 Ara 2026 ölçümü) — billing açıldığında enabled:true.
   {
     key: 'gemini-3.1-flash-image',
     provider: 'gemini',
     modelId: 'gemini-3.1-flash-image',
-    capabilities: ['image_generation', 'image_editing', 'background_removal'],
+    capabilities: ['image_generation', 'image_editing', 'background_replacement', 'background_removal', 'image_enhancement'],
     quality: 4,
     speed: 'medium',
     freeTier: false,
-    enabled: false, // image adapter not implemented (future phase)
-    notes: 'Görsel adapter\'ı uygulandığında etkinleşir.',
+    enabled: false, // ücretli Gemini erişimi gerekiyor (429 ölçüldü)
+    notes: 'Native adapter hazır. Ücretsiz key: 429 tüm image modellerinde. Maliyet ~$0.067/görsel (1K, Ara 2026).',
+  },
+  {
+    key: 'nvidia-flux-1-schnell',
+    provider: 'nvidia-nim',
+    modelId: 'black-forest-labs/flux.1-schnell',
+    capabilities: ['image_generation'],
+    quality: 3,
+    speed: 'fast',
+    freeTier: false,
+    enabled: false, // NIM hosted image endpoint'leri 6 Ara 2026'da EOL (410 ölçüldü)
+    notes: 'Eski NIM image endpoint EOL — ücretsiz katmanda artık çağrılamıyor.',
   },
 ]
 
