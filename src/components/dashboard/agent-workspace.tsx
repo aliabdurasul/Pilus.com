@@ -549,9 +549,12 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
     (value.trim().length > 0 ||
       attachments.some((a) => a.status === 'uploaded' && a.mediaType === 'image'))
 
+  // Unified routing: an uploaded image attachment always routes to the
+  // creative pipeline (source image for the ad visual); plain text goes to
+  // text generation. There is no manual mode switch to forget.
   const handleSend = () => {
     if (!canSend) return
-    if (creativeMode) {
+    if (uploadedImage?.mediaId) {
       void sendCreative()
       return
     }
@@ -570,30 +573,28 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
   }
 
   // ---------------------------------------------------------------------------
-  // Reklam Görseli modu: kaynak görsel + kampanya metinleri →
-  // /api/ai/creative → görsel sonuç (programatik Türkçe overlay dahil).
+  // Reklam görseli akışı: ekli ürün fotoğrafı + istek → /api/ai/creative →
+  // görsel sonuç (programatik Türkçe overlay dahil). Kullanıcı mesajı üretim
+  // öncesi, görsel sonucu iş referansıyla üretim sonrası persist edilir.
   // ---------------------------------------------------------------------------
-  const [creativeMode, setCreativeMode] = React.useState(false)
-  const [campaignTitle, setCampaignTitle] = React.useState('')
-  const [priceText, setPriceText] = React.useState('')
-  const [discountText, setDiscountText] = React.useState('')
-  const [format, setFormat] = React.useState<'1:1' | '4:5'>('4:5')
-
   const uploadedImage = attachments.find(
     (a) => a.status === 'uploaded' && a.mediaType === 'image' && a.mediaId
   )
 
   const sendCreative = async () => {
-    if (!uploadedImage?.mediaId) {
+    const sourceMediaId = uploadedImage?.mediaId
+    if (!sourceMediaId) {
       setNotice('Reklam görseli için önce bir ürün fotoğrafı yükleyin.')
       return
     }
     const entryKey = crypto.randomUUID()
+    const prompt = value.trim() || 'Ürün fotoğrafından reklam görseli'
+    const label = catalogItems.find((c) => c.id === selectedCatalogItemId)?.name ?? null
     setThread((prev) => [
       {
         key: entryKey,
-        prompt: value.trim() || 'Ürün fotoğrafından reklam görseli',
-        productLabel,
+        prompt,
+        productLabel: label,
         catalogItemId: selectedCatalogItemId || null,
         kind: 'image',
         status: 'pending',
@@ -602,28 +603,45 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
       ...prev,
     ])
 
+    // Persist conversation + user message (with attachment refs) first.
+    const convId = await ensureConversation()
+    if (convId) {
+      await persistMessage(convId, 'user', prompt, {
+        mediaIds: attachments.filter((a) => a.status === 'uploaded' && a.mediaId).map((a) => a.mediaId!),
+        catalogItemId: selectedCatalogItemId || null,
+      })
+    }
+
     try {
       const res = await fetch('/api/ai/creative', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          sourceMediaId: uploadedImage.mediaId,
+          sourceMediaId,
           prompt: value.trim() || 'Profesyonel bir reklam görseli hazırla.',
-          format,
-          campaignTitle: campaignTitle.trim() || undefined,
-          priceText: priceText.trim() || undefined,
-          discountText: discountText.trim() || undefined,
+          format: '4:5',
         }),
       })
       const body = await res.json().catch(() => null)
 
       let patch: Partial<ThreadEntry>
       if (res.ok && body?.asset?.previewUrl) {
+        // Persist the assistant (image) reply before updating the thread so a
+        // fast reload never loses the result.
+        if (convId) {
+          await persistMessage(convId, 'assistant', body.asset.previewUrl, {
+            generationJobId: body.job?.id ?? null,
+          })
+        }
         patch = { status: 'completed', imageUrl: body.asset.previewUrl, model: body.job?.model }
       } else {
         patch = { status: 'failed', error: body?.error ?? 'Görsel üretilemedi. Lütfen tekrar deneyin.' }
       }
       setThread((prev) => prev.map((entry) => (entry.key === entryKey ? { ...entry, ...patch } : entry)))
+      if (patch.status === 'completed') {
+        setValue('')
+        setSelectedCatalogItemId('')
+      }
     } catch {
       setThread((prev) =>
         prev.map((entry) =>
