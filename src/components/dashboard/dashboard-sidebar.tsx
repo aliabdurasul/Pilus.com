@@ -1,14 +1,14 @@
 'use client'
 
-// Desktop dashboard sidebar (≥768px): logo, product navigation, business
-// management links and the account block with logout. Hidden on mobile,
-// where DashboardMobileNav takes over.
+// Desktop dashboard sidebar (≥768px): logo, product navigation, the account
+// section (Settings + logout) and nothing else. Hidden on mobile, where
+// DashboardMobileNav takes over.
 
 import * as React from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase/client'
-import { BUSINESS_NAV, PRIMARY_NAV } from './nav-items'
+import { ACCOUNT_NAV, PRIMARY_NAV, type NavItem } from './nav-items'
 import { LogOutIcon } from './icons'
 
 export function DashboardSidebar() {
@@ -33,7 +33,7 @@ export function DashboardSidebar() {
     await supabase.auth.signOut()
   }
 
-  const renderLink = (item: (typeof PRIMARY_NAV)[number]) => {
+  const renderLink = (item: NavItem) => {
     const active = item.match(pathname)
     const Icon = item.icon
     return (
@@ -60,7 +60,7 @@ export function DashboardSidebar() {
       {/* Logo */}
       <div className="flex h-16 shrink-0 items-center px-5">
         <Link
-          href="/dashboard"
+          href="/home"
           aria-label="PILUS paneli"
           className="flex items-baseline gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus focus-visible:ring-offset-2 rounded-md"
         >
@@ -72,19 +72,14 @@ export function DashboardSidebar() {
       {/* Product navigation */}
       <nav aria-label="Ana gezinme" className="flex-1 overflow-y-auto px-3 py-4">
         <div className="space-y-1">{PRIMARY_NAV.map(renderLink)}</div>
-
-        <div className="my-4 border-t border-border" aria-hidden="true" />
-
-        <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
-          İşletme Yönetimi
-        </p>
-        <div className="space-y-1">{BUSINESS_NAV.map(renderLink)}</div>
       </nav>
 
-
-      {/* Account */}
+      {/* Account section: settings + logout */}
       <div className="shrink-0 border-t border-border p-4">
-        <div className="mb-3 flex items-center gap-3">
+        <nav aria-label="Hesap" className="mb-2 space-y-1">
+          {ACCOUNT_NAV.map(renderLink)}
+        </nav>
+        <div className="mb-3 flex items-center gap-3 border-t border-border pt-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-soft text-xs font-bold text-brand-primary">
             {(email ?? '?').charAt(0).toUpperCase()}
           </div>

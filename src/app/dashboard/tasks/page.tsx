@@ -6,6 +6,7 @@
 
 import * as React from 'react'
 import { DashboardHeader } from '@/components/dashboard/dashboard-header'
+import { EmptyState } from '@/components/dashboard/empty-state'
 import { Button } from '@/components/ui/button'
 import { InfoIcon } from '@/components/dashboard/icons'
 
@@ -167,12 +168,10 @@ export default function TasksPage() {
             ))}
           </div>
         ) : visible.length === 0 ? (
-          <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
-            <h2 className="text-lg font-bold text-text-primary">Bu durumda görev yok</h2>
-            <p className="mt-1 max-w-sm text-sm text-text-secondary">
-              Agent ekranından AI önerisi üretin; beğendiğiniz öneriyi görev olarak oluşturun, buradan onaylayın.
-            </p>
-          </div>
+          <EmptyState
+            title="Bu durumda görev yok"
+            description="Agent ekranından AI önerisi üretin; beğendiğiniz öneriyi görev olarak oluşturun, buradan onaylayın."
+          />
         ) : (
           <ul className="space-y-4">
             {visible.map((task) => {

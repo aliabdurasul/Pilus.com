@@ -1,4 +1,6 @@
 // Reusable empty state: icon, title, description and an optional action.
+// The single standard for all dashboard screens — hand-rolled variants
+// should be replaced by this component.
 
 import * as React from 'react'
 
@@ -11,17 +13,17 @@ export interface EmptyStateProps {
 
 export function EmptyState({ icon, title, description, action }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-surface px-5 py-10 text-center">
       {icon && (
-        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-bg-secondary text-text-muted">
+        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-soft text-brand-primary">
           {icon}
         </div>
       )}
-      <h3 className="text-lg font-bold text-text-primary">{title}</h3>
+      <h3 className="text-sm font-bold text-text-primary">{title}</h3>
       {description && (
-        <p className="mt-1 max-w-sm text-sm text-text-secondary">{description}</p>
+        <p className="mt-1 max-w-sm text-xs leading-relaxed text-text-secondary">{description}</p>
       )}
-      {action && <div className="mt-5">{action}</div>}
+      {action && <div className="mt-4">{action}</div>}
     </div>
   )
 }

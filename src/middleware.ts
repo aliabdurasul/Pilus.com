@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? ''
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? ''
 
-const protectedRoutes = ['/dashboard']
+const protectedRoutes = ['/dashboard', '/home']
 // /reset-password is NOT an auth gate: the recovery link creates a session,
 // so bouncing logged-in users would break the new-password flow. The page
 // guards itself with its own session gate.

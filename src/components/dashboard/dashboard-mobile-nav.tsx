@@ -18,7 +18,7 @@ export function DashboardMobileNav() {
       <header className="sticky top-0 z-40 border-b border-border bg-bg-primary/90 backdrop-blur-md md:hidden">
         <div className="flex h-14 items-center px-4">
           <Link
-            href="/dashboard"
+            href="/home"
             aria-label="PILUS paneli"
             className="flex items-baseline gap-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
           >
@@ -30,7 +30,7 @@ export function DashboardMobileNav() {
 
       {/* Bottom tab bar */}
       <nav
-        aria-label="Ana gezinme"
+        aria-label="Alt gezinme"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface md:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
