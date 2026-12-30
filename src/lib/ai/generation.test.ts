@@ -5,8 +5,51 @@ import {
   canRetryJob,
   isProcessingStale,
   sanitizeGenerationError,
+  validateGeneratedContent,
   validateGenerationPayload,
 } from './generation-service'
+
+describe('validateGeneratedContent', () => {
+  it('accepts clean Turkish content', () => {
+    expect(validateGeneratedContent('Bugün kahveniz %20 indirimli! ☕')).toEqual({ ok: true, reason: null })
+  })
+
+  it('rejects unresolved [FİYAT]-style placeholders', () => {
+    expect(validateGeneratedContent('Bugün [FİYAT] indirim!').reason).toBe('placeholder')
+    expect(validateGeneratedContent('Kampanya: [KAMPANYA ADI]').reason).toBe('placeholder')
+  })
+
+  it('rejects mojibake and replacement characters', () => {
+    expect(validateGeneratedContent('Kahveniz Ä±ndirimli').reason).toBe('mojibake')
+    expect(validateGeneratedContent('Kahveniz \uFFFDindirimli').reason).toBe('mojibake')
+  })
+
+  it('rejects unrelated script leakage', () => {
+    expect(validateGeneratedContent('Привет discount').reason).toBe('foreign_script')
+    expect(validateGeneratedContent('折扣 discount').reason).toBe('foreign_script')
+  })
+
+  it('rejects empty content', () => {
+    expect(validateGeneratedContent('   ').reason).toBe('empty')
+    expect(validateGeneratedContent(null).reason).toBe('empty')
+  })
+
+  it('does not flag ordinary brackets or lowercase text', () => {
+    expect(validateGeneratedContent("Hafta içi 12:30'da buluşalım [bkz. menü]")).toEqual({ ok: true, reason: null })
+  })
+
+  it('does not flag time ranges and numeric brackets', () => {
+    expect(validateGeneratedContent('Kampanya [10:30-12:00] arası geçerlidir.').reason).toBeNull()
+    expect(validateGeneratedContent('[2024] yenilikleriyle karşınızdayız.').reason).toBeNull()
+    expect(validateGeneratedContent('[3+1] kampanyası başladı.').reason).toBeNull()
+  })
+
+  it('still flags letter-based placeholders in mixed forms', () => {
+    expect(validateGeneratedContent('[URUN_1] tanıtım metni').reason).toBe('placeholder')
+    expect(validateGeneratedContent('[Ürün Adı] için içerik hazırlandı.').reason).toBe('placeholder')
+    expect(validateGeneratedContent('Fiyat: [FİYAT TL]').reason).toBe('placeholder')
+  })
+})
 
 describe('validateGenerationPayload', () => {
   it('accepts a plain prompt and trims it', () => {

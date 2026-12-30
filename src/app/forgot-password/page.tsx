@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
 import { useLocale } from '@/lib/i18n-context'
+import { authErrorUserMessage } from '@/lib/auth-errors'
 
 export default function ForgotPasswordPage() {
   const { translate } = useLocale()
@@ -26,12 +27,15 @@ export default function ForgotPasswordPage() {
       const { error: authError } = await supabase.auth.resetPasswordForEmail(
         email,
         {
-          redirectTo: `${window.location.origin}/auth/callback`,
+          // The callback exchanges the PKCE code, then hands off to the
+          // new-password form. Without `next`, the user would land on the
+          // dashboard with the old password still active.
+          redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
         }
       )
 
       if (authError) {
-        setError(authError.message)
+        setError(authErrorUserMessage(authError.message))
         setLoading(false)
         return
       }
@@ -48,7 +52,7 @@ export default function ForgotPasswordPage() {
     return (
       <div className="flex min-h-screen flex-col bg-bg-primary text-text-primary">
         <div className="flex-1 flex items-center justify-center px-4 sm:px-6 lg:px-8">
-          <Card className="w-full max-w-md elevated">
+          <Card padding="none" className="w-full max-w-md elevated">
             <div className="p-6 text-center">
               <div className="w-12 h-12 rounded-full bg-brand-secondary/10 flex items-center justify-center text-brand-secondary mx-auto mb-4">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -74,7 +78,7 @@ export default function ForgotPasswordPage() {
   return (
     <div className="flex min-h-screen flex-col bg-bg-primary text-text-primary">
       <div className="flex-1 flex items-center justify-center px-4 sm:px-6 lg:px-8">
-        <Card className="w-full max-w-md elevated">
+        <Card padding="none" className="w-full max-w-md elevated">
           <div className="p-6">
             <div className="text-center mb-8">
               <span className="text-brand-primary font-bold text-lg tracking-tight">
@@ -98,10 +102,9 @@ export default function ForgotPasswordPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                error={error && 'email'}
               />
               {error && (
-                <p className="text-sm text-brand-accent mb-4">{error}</p>
+                <p className="text-sm text-color-error-strong mb-4">{error}</p>
               )}
               <Button type="submit" variant="primary" className="w-full" loading={loading}>
                 Bağlantı Gönder

@@ -317,6 +317,52 @@ const SYSTEM_PROMPT =
   'net ve uygulanabilir pazarlama içeriği üretirsin. Yanıtlarında işletmenin tonuna ' +
   've isteğine uyarsın; gereksiz teknik detay vermezsin.'
 
+// ---------------------------------------------------------------------------
+// Output quality validation: unresolved placeholders, mojibake and unrelated
+// scripts are NEVER presented to the user as successful content.
+// ---------------------------------------------------------------------------
+
+export type ContentValidationReason = 'placeholder' | 'mojibake' | 'foreign_script' | 'empty'
+
+export interface ContentValidation {
+  ok: boolean
+  reason: ContentValidationReason | null
+}
+
+/** [FİYAT], [KAMPANYA ADI], [URUN_1], [Ürün Adı] ... — unresolved fill-me-in
+ * markers. Requires at least TWO uppercase letters inside the brackets, so
+ * ordinary numeric/time brackets like [10:30-12:00], [2024] or [3+1] pass
+ * while letter-based placeholders stay blocked. */
+const PLACEHOLDER_RE = /\[(?=[^\]\n]*[A-ZÇĞİÖŞÜ][^\]\n]*[A-ZÇĞİÖŞÜ])[^\]\n]{1,40}\]/
+/** UTF-8 double-encoding artifacts (Ä±, Ã¼, â€™ …) and U+FFFD replacement. */
+const MOJIBAKE_RE = /\uFFFD|Ã[\u0080-\u00BF]|Ä[\u0080-\u00BF]|\u00C2[\u0080-\u00BF]/
+/** Scripts that never belong in Turkish marketing copy. */
+const FOREIGN_SCRIPT_RE = /[\u0400-\u04FF\u0600-\u06FF\u0590-\u05FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/
+
+export function validateGeneratedContent(content: string | null | undefined): ContentValidation {
+  if (typeof content !== 'string' || content.trim().length === 0) {
+    return { ok: false, reason: 'empty' }
+  }
+  if (PLACEHOLDER_RE.test(content)) return { ok: false, reason: 'placeholder' }
+  if (MOJIBAKE_RE.test(content)) return { ok: false, reason: 'mojibake' }
+  if (FOREIGN_SCRIPT_RE.test(content)) return { ok: false, reason: 'foreign_script' }
+  return { ok: true, reason: null }
+}
+
+/** Appended once on retry: missing info must become a question, not a placeholder. */
+const VALIDATION_RETRY_INSTRUCTION =
+  '\n\nÖNEMLİ KURAL: Yanıtında köşeli parantezli yer tutucu (örneğin [FİYAT], [KAMPANYA ADI]) KULLANMA. ' +
+  'Eksik bilgi gerekiyorsa içeriği üretme; bana tek bir net soru sor. ' +
+  'Yanıt temiz Türkçe olacak; bozuk karakter veya başka alfabe kullanma.'
+
+const VALIDATION_FAIL_MESSAGES: Record<ContentValidationReason, string> = {
+  placeholder:
+    'Üretilen içerikte eksik bilgi yer tutucusu vardı (örn. [FİYAT]); bu size başarılı içerik olarak gösterilmedi. Eksik bilgileri tamamlayıp tekrar deneyin.',
+  mojibake: 'Üretilen içerik bozuk karakterler içeriyordu; bu size başarılı içerik olarak gösterilmedi. Lütfen tekrar deneyin.',
+  foreign_script: 'Üretilen içerik Türkçe dışında bir alfabe içeriyordu; bu size başarılı içerik olarak gösterilmedi. Lütfen tekrar deneyin.',
+  empty: 'Boş yanıt alındı. Lütfen tekrar deneyin.',
+}
+
 /**
  * Runs a pending job: pending → processing → completed | failed.
  * The provider call inherits the text client's timeout/retry behavior.
@@ -333,13 +379,14 @@ export async function runGenerationJob(
 
   const params = job.params ?? ({} as GenerationPayload)
   const productContext = typeof job.params.product_context === 'string' ? job.params.product_context : null
+  const userContent = productContext ? `${params.prompt}\n\n${productContext}` : params.prompt
 
   try {
-    const result = await generateText(
+    let result = await generateText(
       {
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: productContext ? `${params.prompt}\n\n${productContext}` : params.prompt },
+          { role: 'user', content: userContent },
         ],
         temperature: params.temperature,
         maxTokens: params.maxTokens,
@@ -347,6 +394,31 @@ export async function runGenerationJob(
       },
       textConfig
     )
+
+    // One corrective retry: the model is told to ask a single clear question
+    // when information is missing instead of emitting [FİYAT]-style markers.
+    let validation = validateGeneratedContent(result.content)
+    if (!validation.ok) {
+      result = await generateText(
+        {
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPT },
+            { role: 'user', content: `${userContent}${VALIDATION_RETRY_INSTRUCTION}` },
+          ],
+          temperature: params.temperature,
+          maxTokens: params.maxTokens,
+          extra: textConfig.extraBody,
+        },
+        textConfig
+      )
+      validation = validateGeneratedContent(result.content)
+    }
+    if (!validation.ok) {
+      // Honest failure — invalid output is never shown as a successful asset.
+      throw new AiTextError(VALIDATION_FAIL_MESSAGES[validation.reason ?? 'empty'], {
+        code: 'invalid_response',
+      })
+    }
 
     const asset = await insertTextAsset(supabase, {
       job_id: job.id,

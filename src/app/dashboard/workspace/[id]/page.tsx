@@ -97,6 +97,9 @@ export default function WorkspaceDetailPage({ params }: { params: { id: string }
   const handleLogoUpload = async (file: File) => {
     setLogoError('')
     setLogoUploading(true)
+    // API errors are Turkish and safe to show; network/unknown errors fall
+    // back to a generic message — raw exception text never reaches the UI.
+    let apiError = ''
     try {
       const formData = new FormData()
       formData.append('logo', file)
@@ -108,12 +111,13 @@ export default function WorkspaceDetailPage({ params }: { params: { id: string }
       const body = await res.json().catch(() => null)
 
       if (!res.ok) {
-        throw new Error(body?.error || 'Logo yüklenemedi.')
+        apiError = (body?.error as string) || 'Logo yüklenemedi. Lütfen tekrar deneyin.'
+        throw new Error(apiError)
       }
 
       setWorkspace((prev) => (prev ? { ...prev, logo_url: body.logoUrl } : prev))
-    } catch (err: any) {
-      setLogoError(err.message || 'Logo yüklenemedi.')
+    } catch {
+      setLogoError(apiError || 'Logo yüklenemedi. Lütfen tekrar deneyin.')
     } finally {
       setLogoUploading(false)
       if (fileInputRef.current) {
@@ -157,18 +161,6 @@ export default function WorkspaceDetailPage({ params }: { params: { id: string }
 
   return (
     <div className="flex min-h-screen flex-col bg-bg-primary text-text-primary">
-      <header className="border-b border-border bg-bg-primary/90 backdrop-blur-md sticky top-0 z-40">
-        <div className="flex items-center justify-between px-4 sm:px-6 lg:px-8 h-16">
-          <div className="flex items-center gap-2">
-            <span className="text-text-primary font-bold text-lg tracking-tight">Pilus</span>
-            <span className="text-text-secondary text-sm font-normal ml-1">.ai</span>
-          </div>
-          <Button variant="ghost" size="sm" onClick={() => router.push('/dashboard/workspace')}>
-            Geri
-          </Button>
-        </div>
-      </header>
-
       <main className="flex-1 px-4 sm:px-6 lg:px-8 py-8">
         <div className="max-w-2xl mx-auto space-y-6">
           <a href="/dashboard/workspace" className="text-sm text-text-secondary hover:text-text-primary inline-block">

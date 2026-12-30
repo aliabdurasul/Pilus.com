@@ -24,7 +24,8 @@ export default function WorkspacePage() {
       .order('created_at', { ascending: false })
 
     if (error) {
-      setError(error.message)
+      // Raw Supabase errors are never user-facing.
+      setError('İşletmeler yüklenemedi. Lütfen sayfayı yenileyip tekrar deneyin.')
     } else {
       setWorkspaces(data || [])
     }
@@ -72,24 +73,6 @@ export default function WorkspacePage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-bg-primary text-text-primary">
-      <header className="border-b border-border bg-bg-primary/90 backdrop-blur-md sticky top-0 z-40">
-        <div className="flex items-center justify-between px-4 sm:px-6 lg:px-8 h-16">
-          <div className="flex items-center gap-2">
-            <span className="text-text-primary font-bold text-lg tracking-tight">
-              Pilus
-            </span>
-            <span className="text-text-secondary text-sm font-normal ml-1">
-              .ai
-            </span>
-          </div>
-          <div className="flex items-center gap-4">
-            <Button variant="ghost" size="sm" onClick={() => router.push('/dashboard')}>
-              Geri
-            </Button>
-          </div>
-        </div>
-      </header>
-
       <main className="flex-1 px-4 sm:px-6 lg:px-8 py-8">
         <div className="max-w-5xl mx-auto">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">

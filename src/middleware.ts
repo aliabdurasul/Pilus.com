@@ -5,7 +5,10 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? ''
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? ''
 
 const protectedRoutes = ['/dashboard']
-const authRoutes = ['/login', '/register', '/forgot-password', '/reset-password']
+// /reset-password is NOT an auth gate: the recovery link creates a session,
+// so bouncing logged-in users would break the new-password flow. The page
+// guards itself with its own session gate.
+const authRoutes = ['/login', '/register', '/forgot-password']
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({

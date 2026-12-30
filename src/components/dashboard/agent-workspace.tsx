@@ -109,8 +109,18 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
   const [historyLoading, setHistoryLoading] = React.useState(true)
 
   const fileInputRef = React.useRef<HTMLInputElement>(null)
+  const textareaRef = React.useRef<HTMLTextAreaElement>(null)
   const xhrsRef = React.useRef(new Map<string, XMLHttpRequest>())
   const scrollRef = React.useRef<HTMLDivElement>(null)
+
+  // Auto-grow composer: grows with the text up to the cap; past the cap the
+  // textarea scrolls internally instead of pushing the composer taller.
+  React.useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`
+  }, [value])
 
   const sending = thread.some((entry) => entry.status === 'pending')
 
@@ -462,11 +472,23 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
   }
 
   const persistMessage = async (conversationId: string, role: 'user' | 'assistant', text: string, refs: { mediaIds?: string[]; generationJobId?: string | null; catalogItemId?: string | null }) => {
-    await fetch(`/api/conversations/${conversationId}/messages`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role, text, ...refs }),
-    }).catch(() => undefined)
+    try {
+      const res = await fetch(`/api/conversations/${conversationId}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role, text, ...refs }),
+        // Survive a page reload/navigation that races this fire-and-forget
+        // request — without it an immediate reload silently loses the reply.
+        keepalive: true,
+      })
+      if (!res.ok) {
+        // HTTP failures must not pass silently, but message text and any
+        // tokens are never logged — only the status and the message role.
+        console.error('[conversations] message persist failed:', res.status, role)
+      }
+    } catch (err) {
+      console.error('[conversations] message persist network error:', err instanceof Error ? err.name : 'unknown', role)
+    }
   }
 
   const sendPrompt = async (prompt: string, catalogItemId: string | null, mediaIds: string[] = []) => {
@@ -504,11 +526,6 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
 
       let patch: Partial<ThreadEntry>
       if (res.ok && body?.job?.status === 'completed' && body?.asset?.content) {
-        // Persist the assistant reply BEFORE updating the thread — the UI
-        // reflects persisted state, so a fast reload never loses the result.
-        if (convId) {
-          await persistMessage(convId, 'assistant', body.asset.content, { generationJobId: body.job.id })
-        }
         patch = {
           status: 'completed',
           content: body.asset.content,
@@ -522,11 +539,20 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
       }
       setThread((prev) => prev.map((entry) => (entry.key === entryKey ? { ...entry, ...patch } : entry)))
 
-      // Hata durumunda kullanıcının yazdığı istek korunur (boş alana geri yüklenir).
+      // Persist the assistant reply with the generation job reference — AFTER
+      // the UI patch so a slow messages POST never keeps the card "pending"
+      // or blocks the composer. The user message was persisted before the
+      // generation, so a reload in this window degrades honestly, not silently.
+      if (patch.status === 'completed' && body?.job?.id && convId) {
+        void persistMessage(convId, 'assistant', body.asset.content, { generationJobId: body.job.id })
+      }
+
+      // Success clears the field ONLY if the user hasn't already typed a new
+      // request while the generation was running. Failure keeps their text.
       if (patch.status === 'failed') {
         setValue((current) => (current.trim() === '' ? prompt : current))
       } else {
-        setValue('')
+        setValue((current) => (current === prompt ? '' : current))
         setSelectedCatalogItemId('')
       }
     } catch {
@@ -549,11 +575,30 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
     (value.trim().length > 0 ||
       attachments.some((a) => a.status === 'uploaded' && a.mediaType === 'image'))
 
+  // Why sending is unavailable right now — rendered inline, because `title`
+  // hints are invisible on touch devices.
+  const sendDisabledReason: string | null = !workspaceChecked || historyLoading
+    ? 'PILUS bağlanıyor…'
+    : !workspaceId
+      ? null // needs navigation — rendered as a link row below
+      : sending
+        ? null // the button already shows the loading state
+        : 'Göndermek için bir istek yazın veya ürün fotoğrafı ekleyin.'
+
+  // Same-tick double-submit guard: `sending` only becomes true after a render,
+  // so two rapid clicks (or Enter+click) could both pass `canSend`. The ref
+  // blocks same-tick repeats and is released once the pending entry exists.
+  const inFlightRef = React.useRef(false)
+  React.useEffect(() => {
+    if (sending) inFlightRef.current = false
+  }, [sending])
+
   // Unified routing: an uploaded image attachment always routes to the
   // creative pipeline (source image for the ad visual); plain text goes to
   // text generation. There is no manual mode switch to forget.
   const handleSend = () => {
-    if (!canSend) return
+    if (inFlightRef.current || !canSend) return
+    inFlightRef.current = true
     if (uploadedImage?.mediaId) {
       void sendCreative()
       return
@@ -626,21 +671,31 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
 
       let patch: Partial<ThreadEntry>
       if (res.ok && body?.asset?.previewUrl) {
-        // Persist the assistant (image) reply before updating the thread so a
-        // fast reload never loses the result.
-        if (convId) {
-          await persistMessage(convId, 'assistant', body.asset.previewUrl, {
-            generationJobId: body.job?.id ?? null,
-          })
-        }
         patch = { status: 'completed', imageUrl: body.asset.previewUrl, model: body.job?.model }
       } else {
         patch = { status: 'failed', error: body?.error ?? 'Görsel üretilemedi. Lütfen tekrar deneyin.' }
       }
       setThread((prev) => prev.map((entry) => (entry.key === entryKey ? { ...entry, ...patch } : entry)))
+
+      // Persist the assistant (image) reply AFTER the UI patch — same standard
+      // as the text path: a slow messages POST never keeps the card pending.
+      if (patch.status === 'completed' && convId) {
+        void persistMessage(convId, 'assistant', body.asset.previewUrl, {
+          generationJobId: body.job?.id ?? null,
+        })
+      }
+
       if (patch.status === 'completed') {
-        setValue('')
+        setValue((current) => (current === prompt ? '' : current))
         setSelectedCatalogItemId('')
+        // The source image was consumed by this creative run — clear the
+        // composer so a stray second click cannot duplicate the job.
+        setAttachments((prev) => {
+          for (const a of prev) {
+            if (a.previewUrl.startsWith('blob:')) URL.revokeObjectURL(a.previewUrl)
+          }
+          return []
+        })
       }
     } catch {
       setThread((prev) =>
@@ -856,11 +911,20 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
             </label>
             <textarea
               id="agent-message"
+              ref={textareaRef}
               value={value}
               onChange={(event) => setValue(event.target.value)}
+              onKeyDown={(event) => {
+                // Enter sends; Shift+Enter adds a line. IME composition
+                // (mobile Turkish keyboards) is respected — no send mid-word.
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  handleSend()
+                }
+              }}
               placeholder="PILUS'a ne yapmak istediğinizi anlatın..."
-              rows={2}
-              className="w-full resize-none bg-transparent px-4 pt-3 pb-2 text-base text-text-primary placeholder:text-text-muted focus:outline-none"
+              rows={1}
+              className="max-h-40 w-full resize-none overflow-y-auto bg-transparent px-4 pt-3 pb-2 text-base text-text-primary placeholder:text-text-muted focus:outline-none"
             />
 
             <div className="flex items-center justify-between gap-3 px-4 pb-3">
@@ -894,7 +958,7 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
                 loading={sending}
                 disabled={!canSend}
                 onClick={handleSend}
-                title={canSend ? 'İçeriği üret' : 'Önce ne hazırlamamı istediğinizi yazın.'}
+                title={canSend ? 'İçeriği üret' : (sendDisabledReason ?? 'Gönderim hazırlanıyor…')}
               >
                 {sending ? 'Hazırlanıyor…' : 'Gönder'}
                 {!sending && <SendIcon size={15} />}
@@ -906,6 +970,25 @@ export function AgentWorkspace({ children }: { children?: React.ReactNode }) {
             <p className="mt-2 flex items-start gap-2 text-xs text-color-error-strong" role="alert">
               <InfoIcon size={14} className="mt-0.5 shrink-0" />
               {notice}
+            </p>
+          )}
+
+          {!canSend && !sending && !workspaceId && workspaceChecked && !historyLoading && (
+            <p className="mt-2 flex items-start gap-2 text-xs text-text-secondary" role="note">
+              <InfoIcon size={14} className="mt-0.5 shrink-0" />
+              <span>
+                Göndermeden önce{' '}
+                <Link href="/dashboard/workspace" className="font-semibold text-brand-primary hover:underline">
+                  işletmenizi oluşturun
+                </Link>
+                .
+              </span>
+            </p>
+          )}
+          {!canSend && !sending && workspaceId && sendDisabledReason && (
+            <p className="mt-2 flex items-start gap-2 text-xs text-text-secondary" role="note">
+              <InfoIcon size={14} className="mt-0.5 shrink-0" />
+              {sendDisabledReason}
             </p>
           )}
         </div>
